@@ -1,0 +1,53 @@
+"""Central SQLAlchemy model registry for Alembic metadata discovery."""
+
+from app.db.base import Base
+from app.modules.audit.models import AuditLog
+from app.modules.bookings.models import Booking
+from app.modules.construction.models import (
+    ConstructionMedia,
+    ConstructionMilestone,
+    ConstructionUpdate,
+    ProjectAssignment,
+)
+from app.modules.crm.models import Customer, Lead, LeadActivity
+from app.modules.identity.models import (
+    AccountActivationToken,
+    Company,
+    EmployeeProfile,
+    PasswordResetToken,
+    RefreshToken,
+    Role,
+    User,
+)
+from app.modules.inventory.models import (
+    Project,
+    ProjectFloor,
+    ProjectWing,
+    PropertyPriceHistory,
+    PropertyUnit,
+)
+
+__all__ = [
+    "Base",
+    "Company",
+    "Role",
+    "User",
+    "EmployeeProfile",
+    "RefreshToken",
+    "AccountActivationToken",
+    "PasswordResetToken",
+    "AuditLog",
+    "Project",
+    "ProjectWing",
+    "ProjectFloor",
+    "PropertyUnit",
+    "PropertyPriceHistory",
+    "Customer",
+    "Lead",
+    "LeadActivity",
+    "ProjectAssignment",
+    "ConstructionMilestone",
+    "ConstructionUpdate",
+    "ConstructionMedia",
+    "Booking",
+]

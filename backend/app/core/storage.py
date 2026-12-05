@@ -1,0 +1,174 @@
+"""Storage abstraction for local private development files and future S3 backends."""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from abc import ABC, abstractmethod
+from pathlib import Path
+
+from fastapi import HTTPException, status
+
+from app.core.config import Settings
+
+MIME_EXTENSIONS: dict[str, str] = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+}
+
+
+def validate_and_sniff_image(
+    *,
+    content: bytes,
+    declared_mime: str | None,
+    settings: Settings,
+) -> tuple[str, str, int, str]:
+    """Validate file size, magic-byte signature, and MIME allowlist for image uploads."""
+    size_bytes = len(content)
+    if size_bytes == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded image file is empty.",
+        )
+    if size_bytes > settings.max_upload_size_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=(
+                f"File exceeds maximum allowed size of "
+                f"{settings.max_upload_size_bytes} bytes."
+            ),
+        )
+
+    detected_mime: str | None = None
+    if content.startswith(b"\xff\xd8\xff"):
+        detected_mime = "image/jpeg"
+    elif content.startswith(b"\x89PNG\r\n\x1a\n"):
+        detected_mime = "image/png"
+    elif len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        detected_mime = "image/webp"
+
+    if detected_mime is None or detected_mime not in settings.allowed_image_mime_types:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Invalid image file signature. Only JPEG, PNG, and WebP images are permitted.",
+        )
+
+    if declared_mime:
+        normalized_declared = declared_mime.split(";")[0].strip().lower()
+        if normalized_declared == "image/jpg":
+            normalized_declared = "image/jpeg"
+        if normalized_declared != detected_mime:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Declared Content-Type does not match actual image file signature.",
+            )
+
+    ext = MIME_EXTENSIONS[detected_mime]
+    checksum = hashlib.sha256(content).hexdigest()
+    return detected_mime, ext, size_bytes, checksum
+
+
+class StorageBackend(ABC):
+    """Abstract binary object storage backend."""
+
+    backend_name: str
+
+    @abstractmethod
+    def save_bytes(
+        self,
+        *,
+        company_id: uuid.UUID,
+        category: str,
+        extension: str,
+        content: bytes,
+    ) -> str:
+        """Persist bytes under a generated object key and return the object key."""
+
+    @abstractmethod
+    def read_bytes(self, object_key: str) -> bytes:
+        """Read bytes for an existing object key."""
+
+    @abstractmethod
+    def delete_object(self, object_key: str) -> None:
+        """Remove an existing object if present."""
+
+
+class LocalStorageBackend(StorageBackend):
+    """Private filesystem storage scoped inside backend/storage/uploads."""
+
+    backend_name = "local"
+
+    def __init__(self, root_dir: str | Path) -> None:
+        self.root = Path(root_dir).resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _resolve_safe(self, object_key: str) -> Path:
+        candidate = (self.root / object_key).resolve()
+        if not candidate.is_relative_to(self.root):
+            raise ValueError("Invalid object key path traversal attempt.")
+        return candidate
+
+    def save_bytes(
+        self,
+        *,
+        company_id: uuid.UUID,
+        category: str,
+        extension: str,
+        content: bytes,
+    ) -> str:
+        safe_category = "".join(ch for ch in category if ch.isalnum() or ch in ("_", "-"))
+        generated_name = f"{uuid.uuid4()}.{extension}"
+        object_key = f"{company_id}/{safe_category}/{generated_name}"
+        target = self._resolve_safe(object_key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+        return object_key
+
+    def read_bytes(self, object_key: str) -> bytes:
+        target = self._resolve_safe(object_key)
+        if not target.is_file():
+            raise FileNotFoundError(f"Stored file missing: {object_key}")
+        return target.read_bytes()
+
+    def delete_object(self, object_key: str) -> None:
+        target = self._resolve_safe(object_key)
+        if target.is_file():
+            target.unlink()
+
+
+class S3StorageBackend(StorageBackend):
+    """Placeholder S3-compatible storage backend for future cloud integration."""
+
+    backend_name = "s3"
+
+    def save_bytes(
+        self,
+        *,
+        company_id: uuid.UUID,
+        category: str,
+        extension: str,
+        content: bytes,
+    ) -> str:
+        raise NotImplementedError(
+            "S3 cloud storage adapter is not enabled in Phase 4 Step 1."
+        )
+
+    def read_bytes(self, object_key: str) -> bytes:
+        raise NotImplementedError(
+            "S3 cloud storage adapter is not enabled in Phase 4 Step 1."
+        )
+
+    def delete_object(self, object_key: str) -> None:
+        raise NotImplementedError(
+            "S3 cloud storage adapter is not enabled in Phase 4 Step 1."
+        )
+
+
+def get_storage_backend(settings: Settings) -> StorageBackend:
+    """Factory returning the configured storage backend."""
+    if settings.storage_backend.lower() == "local":
+        return LocalStorageBackend(settings.local_storage_dir)
+    if settings.storage_backend.lower() == "s3":
+        return S3StorageBackend()
+    raise ValueError(f"Unsupported storage_backend: {settings.storage_backend}")
