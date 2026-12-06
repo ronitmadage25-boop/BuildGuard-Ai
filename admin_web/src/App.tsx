@@ -5,6 +5,7 @@ import { Skeleton } from './components/ui/Primitives'
 import { AuthProvider } from './context/AuthContext'
 import { useAuth } from './context/useAuth'
 import { DashboardLayout } from './layouts/DashboardLayout'
+import { ActivateAccountPage } from './pages/ActivateAccountPage'
 import { BookingsPage } from './pages/BookingsPage'
 import { ConstructionPage } from './pages/ConstructionPage'
 import { EmployeesPage } from './pages/EmployeesPage'
@@ -69,6 +70,7 @@ export function App() {
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<PublicLoginRoute />} />
+          <Route path="/activate" element={<ActivateAccountPage />} />
 
           <Route element={<ProtectedAdminRoute />}>
             <Route path="/overview" element={<OverviewPage />} />

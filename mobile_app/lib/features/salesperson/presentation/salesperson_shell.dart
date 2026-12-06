@@ -28,7 +28,6 @@ class SalespersonShell extends StatefulWidget {
 
 class _SalespersonShellState extends State<SalespersonShell> {
   int _selectedIndex = 0;
-  SalesMoreSection _moreSection = SalesMoreSection.construction;
 
   SalespersonStatsSummary? _stats;
   bool _loading = true;
@@ -58,10 +57,12 @@ class _SalespersonShellState extends State<SalespersonShell> {
   }
 
   void _openMore(SalesMoreSection section) {
-    setState(() {
-      _moreSection = section;
-      _selectedIndex = 4;
-    });
+    openSalesMoreDestination(
+      context,
+      section: section,
+      user: widget.user,
+      authController: widget.authController,
+    );
   }
 
   @override
@@ -91,7 +92,6 @@ class _SalespersonShellState extends State<SalespersonShell> {
       SalespersonMoreTab(
         user: user,
         authController: widget.authController,
-        initialSection: _moreSection,
       ),
     ];
 
@@ -138,7 +138,15 @@ class _SalespersonShellState extends State<SalespersonShell> {
           ),
         ],
       ),
-      body: SafeArea(child: pages[_selectedIndex]),
+      body: SafeArea(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: KeyedSubtree(
+            key: ValueKey(_selectedIndex),
+            child: pages[_selectedIndex],
+          ),
+        ),
+      ),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           border: Border(top: BorderSide(color: AppColors.border)),

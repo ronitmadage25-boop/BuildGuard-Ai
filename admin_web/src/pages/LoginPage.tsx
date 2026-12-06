@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Lock, ShieldCheck, Building2, CheckCircle2 } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 import { ArchitecturalIllustration } from '../components/ArchitecturalIllustration'
 import { BrandMark } from '../components/BrandMark'
@@ -206,6 +206,15 @@ export function LoginPage() {
               {isSubmitting ? 'Signing in...' : 'Sign in'}
             </Button>
           </form>
+
+          <div className="text-center">
+            <Link
+              to="/activate"
+              className="text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8] hover:underline"
+            >
+              Have an employee invitation link or token? Activate account
+            </Link>
+          </div>
 
           <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 flex items-center justify-between gap-3">
             <div className="space-y-0.5">

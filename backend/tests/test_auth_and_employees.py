@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -12,7 +12,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import get_settings
 from app.core.security import create_access_token, hash_password
 from app.modules.audit.models import AuditLog
-from app.modules.identity.models import Company, EmployeeProfile, User
+from app.modules.identity.models import (
+    AccountActivationToken,
+    Company,
+    EmployeeProfile,
+    User,
+)
 from app.modules.identity.service import ensure_role
 
 
@@ -583,4 +588,255 @@ def test_web_admin_cookie_auth_csrf_and_salesperson_rejection(
     )
     assert logout_resp.status_code == 200
     assert client.post("/api/v1/auth/refresh", headers={"X-CSRF-Token": new_csrf_val}).status_code == 401
+
+
+def test_activation_validate_regenerate_revoke_and_expiry_flows(
+    client: TestClient, db_session: Session
+) -> None:
+    _seed_user(
+        db_session,
+        company_name="Crest Realty",
+        company_slug="crest-realty",
+        email="admin@crest.in",
+        password="AdminPassword123",
+        role_name="ADMIN",
+        full_name="Crest Admin",
+    )
+    admin_token = _login(client, "admin@crest.in", "AdminPassword123").json()[
+        "access_token"
+    ]
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    created = client.post(
+        "/api/v1/employees",
+        json={
+            "email": "pending@crest.in",
+            "full_name": "Karan Desai",
+            "role": "SALESPERSON",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201
+    emp_id = created.json()["id"]
+    first_token = created.json()["activation_token"]
+
+    # Non-destructive validation succeeds and preserves single-use state
+    validate_ok = client.get(
+        "/api/v1/auth/activate/validate",
+        params={"token": first_token},
+    )
+    assert validate_ok.status_code == 200
+    v_body = validate_ok.json()
+    assert v_body["valid"] is True
+    assert v_body["email"] == "pending@crest.in"
+    assert v_body["company_name"] == "Crest Realty"
+    assert v_body["role"] == "SALESPERSON"
+
+    # Unknown token is rejected
+    assert (
+        client.get(
+            "/api/v1/auth/activate/validate",
+            params={"token": "not-a-valid-token"},
+        ).status_code
+        == 400
+    )
+
+    # Regenerating invalidates old token and issues a new working token
+    regen = client.post(
+        f"/api/v1/employees/{emp_id}/activation-token/regenerate",
+        headers=headers,
+    )
+    assert regen.status_code == 200
+    second_token = regen.json()["activation_token"]
+    assert second_token
+    assert second_token != first_token
+
+    assert (
+        client.get(
+            "/api/v1/auth/activate/validate",
+            params={"token": first_token},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/activate",
+            json={"token": first_token, "password": "ValidPassword123"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.get(
+            "/api/v1/auth/activate/validate",
+            params={"token": second_token},
+        ).status_code
+        == 200
+    )
+
+    # Revoking cancels pending activation link
+    revoke = client.post(
+        f"/api/v1/employees/{emp_id}/activation-token/revoke",
+        headers=headers,
+    )
+    assert revoke.status_code == 200
+    assert (
+        client.get(
+            "/api/v1/auth/activate/validate",
+            params={"token": second_token},
+        ).status_code
+        == 400
+    )
+
+    # Regenerate again and test expiry rejection
+    regen_again = client.post(
+        f"/api/v1/employees/{emp_id}/activation-token/regenerate",
+        headers=headers,
+    )
+    assert regen_again.status_code == 200
+    third_token = regen_again.json()["activation_token"]
+
+    token_row = db_session.scalar(
+        select(AccountActivationToken).where(
+            AccountActivationToken.user_id == uuid.UUID(emp_id),
+            AccountActivationToken.used_at.is_(None),
+        )
+    )
+    assert token_row is not None
+    token_row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+    db_session.commit()
+
+    assert (
+        client.get(
+            "/api/v1/auth/activate/validate",
+            params={"token": third_token},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/activate",
+            json={"token": third_token, "password": "ValidPassword123"},
+        ).status_code
+        == 400
+    )
+
+    # Issue final fresh token, activate cleanly, and verify single-use + login
+    final_regen = client.post(
+        f"/api/v1/employees/{emp_id}/activation-token/regenerate",
+        headers=headers,
+    )
+    assert final_regen.status_code == 200
+    final_token = final_regen.json()["activation_token"]
+
+    activate = client.post(
+        "/api/v1/auth/activate",
+        json={"token": final_token, "password": "ActivatedUser2026"},
+    )
+    assert activate.status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/activate",
+            json={"token": final_token, "password": "AnotherUser2026"},
+        ).status_code
+        == 400
+    )
+    assert _login(client, "pending@crest.in", "ActivatedUser2026").status_code == 200
+
+
+def test_admin_self_disable_and_last_admin_protection(
+    client: TestClient, db_session: Session
+) -> None:
+    _, admin_one = _seed_user(
+        db_session,
+        company_name="Fortress Homes",
+        company_slug="fortress-homes",
+        email="admin1@fortress.in",
+        password="AdminPassword123",
+        role_name="ADMIN",
+        full_name="Primary Admin",
+    )
+    headers_one = {
+        "Authorization": f"Bearer {_login(client, 'admin1@fortress.in', 'AdminPassword123').json()['access_token']}"
+    }
+
+    # Sole active admin cannot disable themselves
+    self_disable = client.patch(
+        f"/api/v1/employees/{admin_one.id}/status",
+        json={"status": "DISABLED"},
+        headers=headers_one,
+    )
+    assert self_disable.status_code == 400
+
+    # Create second admin + pending salesperson
+    pending_rep = client.post(
+        "/api/v1/employees",
+        json={
+            "email": "rep@fortress.in",
+            "full_name": "Pending Rep",
+            "role": "SALESPERSON",
+        },
+        headers=headers_one,
+    )
+    assert pending_rep.status_code == 201
+    pending_rep_id = pending_rep.json()["id"]
+
+    # Cannot bypass activation directly via status update
+    bypass_resp = client.patch(
+        f"/api/v1/employees/{pending_rep_id}/status",
+        json={"status": "ACTIVE"},
+        headers=headers_one,
+    )
+    assert bypass_resp.status_code == 400
+
+    created_admin2 = client.post(
+        "/api/v1/employees",
+        json={
+            "email": "admin2@fortress.in",
+            "full_name": "Secondary Admin",
+            "role": "ADMIN",
+        },
+        headers=headers_one,
+    )
+    assert created_admin2.status_code == 201
+    admin2_id = created_admin2.json()["id"]
+    admin2_token = created_admin2.json()["activation_token"]
+
+    assert (
+        client.post(
+            "/api/v1/auth/activate",
+            json={"token": admin2_token, "password": "SecondAdminPass123"},
+        ).status_code
+        == 200
+    )
+
+    headers_two = {
+        "Authorization": f"Bearer {_login(client, 'admin2@fortress.in', 'SecondAdminPass123').json()['access_token']}"
+    }
+
+    # Self-disable still blocked even when a second admin exists
+    admin2_self = client.patch(
+        f"/api/v1/employees/{admin2_id}/status",
+        json={"status": "DISABLED"},
+        headers=headers_two,
+    )
+    assert admin2_self.status_code == 400
+
+    # First admin CAN disable second admin while staying active
+    disable_other_admin = client.patch(
+        f"/api/v1/employees/{admin2_id}/status",
+        json={"status": "DISABLED"},
+        headers=headers_one,
+    )
+    assert disable_other_admin.status_code == 200
+    assert disable_other_admin.json()["status"] == "DISABLED"
+
+    # Now admin2 cannot log in, and admin1 is again sole active admin
+    assert _login(client, "admin2@fortress.in", "SecondAdminPass123").status_code == 403
+    last_admin_self = client.patch(
+        f"/api/v1/employees/{admin_one.id}/status",
+        json={"status": "DISABLED"},
+        headers=headers_one,
+    )
+    assert last_admin_self.status_code == 400
+
 

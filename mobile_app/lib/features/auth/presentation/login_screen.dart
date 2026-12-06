@@ -5,6 +5,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../auth_controller.dart';
+import 'activate_account_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.authController});
@@ -24,6 +25,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _isSubmitting = false;
   String? _errorMessage;
+  String? _activationNotice;
 
   @override
   void dispose() {
@@ -33,10 +35,32 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  Future<void> _openActivationScreen() async {
+    final activatedEmail = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => ActivateAccountScreen(
+          apiClient: widget.authController.api,
+        ),
+      ),
+    );
+    if (!mounted || activatedEmail == null || activatedEmail.isEmpty) {
+      return;
+    }
+    setState(() {
+      _emailController.text = activatedEmail;
+      _errorMessage = null;
+      _activationNotice =
+          'Account activated for $activatedEmail. Sign in with your new password.';
+    });
+  }
+
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     widget.authController.clearNotice();
-    setState(() => _errorMessage = null);
+    setState(() {
+      _errorMessage = null;
+      _activationNotice = null;
+    });
 
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
@@ -165,6 +189,13 @@ class _LoginScreenState extends State<LoginScreen> {
                               message: notice,
                             ),
                           ],
+                          if (_activationNotice != null) ...[
+                            AppBanner(
+                              message: _activationNotice!,
+                              tone: BannerTone.success,
+                            ),
+                            const SizedBox(height: 16),
+                          ],
                           if (_errorMessage != null) ...[
                             const SizedBox(height: 16),
                             AppBanner(
@@ -266,6 +297,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ],
                                   )
                                 : const Text('Sign in'),
+                          ),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: _isSubmitting ? null : _openActivationScreen,
+                            icon: const Icon(Icons.key_outlined, size: 18),
+                            label: const Text('Activate Account'),
                           ),
                         ],
                       ),

@@ -171,3 +171,82 @@ class EmployeeCreateResult {
     );
   }
 }
+
+class ActivationTokenValidation {
+  const ActivationTokenValidation({
+    required this.valid,
+    required this.email,
+    required this.fullName,
+    required this.companyName,
+    required this.role,
+    this.expiresAt,
+  });
+
+  final bool valid;
+  final String email;
+  final String fullName;
+  final String companyName;
+  final String role;
+  final DateTime? expiresAt;
+
+  factory ActivationTokenValidation.fromJson(Map<String, dynamic> json) {
+    return ActivationTokenValidation(
+      valid: json['valid'] as bool? ?? false,
+      email: (json['email'] as String?) ?? '',
+      fullName: (json['full_name'] as String?) ?? '',
+      companyName: (json['company_name'] as String?) ?? '',
+      role: (json['role'] as String?) ?? '',
+      expiresAt: json['expires_at'] != null
+          ? DateTime.tryParse(json['expires_at'] as String)
+          : null,
+    );
+  }
+}
+
+class ActivationResult {
+  const ActivationResult({
+    required this.message,
+    required this.email,
+    required this.role,
+  });
+
+  final String message;
+  final String email;
+  final String role;
+
+  factory ActivationResult.fromJson(Map<String, dynamic> json) {
+    return ActivationResult(
+      message: (json['message'] as String?) ?? 'Account activated successfully.',
+      email: (json['email'] as String?) ?? '',
+      role: (json['role'] as String?) ?? '',
+    );
+  }
+}
+
+class ActivationTokenIssueResult {
+  const ActivationTokenIssueResult({
+    required this.employeeId,
+    required this.email,
+    required this.status,
+    required this.activationToken,
+    this.activationExpiresAt,
+  });
+
+  final String employeeId;
+  final String email;
+  final String status;
+  final String activationToken;
+  final DateTime? activationExpiresAt;
+
+  factory ActivationTokenIssueResult.fromJson(Map<String, dynamic> json) {
+    return ActivationTokenIssueResult(
+      employeeId: (json['employee_id'] as String?) ?? '',
+      email: (json['email'] as String?) ?? '',
+      status: (json['status'] as String?) ?? '',
+      activationToken: (json['activation_token'] as String?) ?? '',
+      activationExpiresAt: json['activation_expires_at'] != null
+          ? DateTime.tryParse(json['activation_expires_at'] as String)
+          : null,
+    );
+  }
+}

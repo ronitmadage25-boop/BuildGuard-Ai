@@ -461,10 +461,14 @@ void main() {
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // Open More -> Calling honest placeholder
+      // Open vertical More menu -> Business Calling honest placeholder
       await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Calling'));
+      expect(find.text('Construction Updates'), findsOneWidget);
+      expect(find.text('Profile and Settings'), findsOneWidget);
+      expect(find.text('Sign Out'), findsOneWidget);
+
+      await tester.tap(find.text('Business Calling'));
       await tester.pumpAndSettle();
 
       expect(find.text('Office Network Gatekeeper Inactive'), findsOneWidget);
@@ -526,12 +530,21 @@ void main() {
     expect(find.text('ADMIN'), findsOneWidget);
     expect(find.text('Available Units'), findsOneWidget);
 
-    // Navigate to More -> Profile and log out
+    // Navigate to vertical More menu -> verify options & open Profile and Settings -> Sign out
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Profile'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Profile'));
+    expect(find.text('Employees'), findsOneWidget);
+    expect(find.text('Projects'), findsOneWidget);
+    expect(find.text('Construction Progress'), findsOneWidget);
+    expect(find.text('Notifications and Alerts'), findsOneWidget);
+    expect(find.text('Profile and Settings'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Profile and Settings'),
+      150,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('Profile and Settings'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Sign out'),
@@ -559,4 +572,237 @@ void main() {
 
     expect(find.text('Invalid email or password.'), findsOneWidget);
   });
+
+  testWidgets(
+    'Employee Activate Account screen handles invalid/expired token and succeeds with URL link',
+    (WidgetTester tester) async {
+      final storage = InMemorySessionStorage();
+      final mockClient = MockClient((request) async {
+        if (request.url.path == '/api/v1/auth/activate/validate') {
+          final token = request.url.queryParameters['token'];
+          if (token == 'expired-token') {
+            return http.Response(
+              jsonEncode({'detail': 'Activation link has expired.'}),
+              400,
+            );
+          }
+          if (token == 'valid-tok-123') {
+            return http.Response(
+              jsonEncode({
+                'valid': true,
+                'email': 'riya@skyline.in',
+                'full_name': 'Riya Deshmukh',
+                'company_name': 'Skyline Builders',
+                'role': 'SALESPERSON',
+                'expires_at': '2026-12-10T10:00:00Z',
+              }),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({'detail': 'Invalid activation link or token.'}),
+            400,
+          );
+        }
+        if (request.url.path == '/api/v1/auth/activate') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          if (body['token'] == 'valid-tok-123') {
+            return http.Response(
+              jsonEncode({
+                'message': 'Account activated successfully.',
+                'email': 'riya@skyline.in',
+                'role': 'SALESPERSON',
+              }),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({'detail': 'Activation link invalid.'}),
+            400,
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      final apiClient = ApiClient(
+        storage: storage,
+        httpClient: mockClient,
+        baseUrl: 'http://10.0.2.2:8000',
+      );
+      final auth = AuthController(storage: storage, apiClient: apiClient);
+      await auth.restoreSession();
+
+      await tester.pumpWidget(BuildGuardApp(authController: auth));
+      await tester.pumpAndSettle();
+
+      // Open Activate Account from Login
+      await tester.tap(find.text('Activate Account'));
+      await tester.pumpAndSettle();
+      expect(find.text('Employee Onboarding'), findsOneWidget);
+
+      // Expired token shows clear server error
+      await tester.enterText(find.byType(TextField).first, 'expired-token');
+      await tester.tap(find.text('Verify Activation Link'));
+      await tester.pumpAndSettle();
+      expect(find.text('Activation link has expired.'), findsOneWidget);
+
+      // Valid full activation URL extracts token cleanly
+      await tester.enterText(
+        find.byType(TextField).first,
+        'http://localhost:5173/activate?token=valid-tok-123',
+      );
+      await tester.tap(find.text('Verify Activation Link'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Riya Deshmukh'), findsOneWidget);
+      expect(find.text('Skyline Builders'), findsOneWidget);
+
+      // Fill matching strong password and activate
+      await tester.scrollUntilVisible(
+        find.widgetWithText(ElevatedButton, 'Activate Account'),
+        150,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        'RiyaStrongPass2026',
+      );
+      await tester.enterText(
+        find.byType(TextFormField).at(1),
+        'RiyaStrongPass2026',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Activate Account'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Account activated'), findsOneWidget);
+      await tester.tap(find.text('Proceed to Sign In'));
+      await tester.pumpAndSettle();
+
+      // Returned to Login with email pre-filled
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.text('riya@skyline.in'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Admin Employees screen protects self/last-admin and regenerates/revokes pending links',
+    (WidgetTester tester) async {
+      final storage = InMemorySessionStorage();
+      final adminUser = _userJson(
+        id: 'u-admin',
+        email: 'admin@skyline.in',
+        role: 'ADMIN',
+        fullName: 'Aarav Mehta',
+      );
+      bool revoked = false;
+
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/auth/me') {
+          return http.Response(jsonEncode(adminUser), 200);
+        }
+        if (path == '/api/v1/dashboard/summary') {
+          return http.Response(jsonEncode(_adminSummaryJson()), 200);
+        }
+        if (path == '/api/v1/employees') {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'u-admin',
+                'company_id': 'comp-1',
+                'email': 'admin@skyline.in',
+                'role': 'ADMIN',
+                'status': 'ACTIVE',
+                'is_active': true,
+                'full_name': 'Aarav Mehta',
+                'phone': '+919820012345',
+                'employee_code': 'EMP-01',
+                'designation': 'Administrator',
+                'last_login_at': null,
+                'created_at': '2026-12-05T10:00:00Z',
+              },
+              {
+                'id': 'u-pending',
+                'company_id': 'comp-1',
+                'email': 'pending@skyline.in',
+                'role': 'SALESPERSON',
+                'status': 'PENDING_ACTIVATION',
+                'is_active': false,
+                'full_name': 'Pending Exec',
+                'phone': null,
+                'employee_code': null,
+                'designation': null,
+                'last_login_at': null,
+                'created_at': '2026-12-06T10:00:00Z',
+              },
+            ]),
+            200,
+          );
+        }
+        if (path == '/api/v1/employees/u-pending/activation-token/regenerate') {
+          return http.Response(
+            jsonEncode({
+              'employee_id': 'u-pending',
+              'email': 'pending@skyline.in',
+              'status': 'PENDING_ACTIVATION',
+              'activation_expires_at': '2026-12-09T10:00:00Z',
+              'activation_token': 'fresh-tok-999',
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/employees/u-pending/activation-token/revoke') {
+          revoked = true;
+          return http.Response(
+            jsonEncode({'message': 'Pending activation tokens revoked.'}),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      final apiClient = ApiClient(
+        storage: storage,
+        httpClient: mockClient,
+        baseUrl: 'http://10.0.2.2:8000',
+      );
+      await storage.writeTokens(
+        const AuthTokens(accessToken: 'acc', refreshToken: 'ref'),
+      );
+      final auth = AuthController(storage: storage, apiClient: apiClient);
+      await auth.restoreSession();
+
+      await tester.pumpWidget(BuildGuardApp(authController: auth));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Employees'));
+      await tester.pumpAndSettle();
+
+      // Current logged-in admin shows Current Session instead of Disable button
+      expect(find.text('Current Session'), findsOneWidget);
+      // Pending employee exposes Regenerate Link and Revoke Link
+      expect(find.text('Regenerate Link'), findsOneWidget);
+      expect(find.text('Revoke Link'), findsOneWidget);
+
+      await tester.tap(find.text('Regenerate Link'));
+      await tester.pumpAndSettle();
+      expect(find.text('Regenerate Activation Link?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Regenerate Link'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Activation Link Regenerated'), findsOneWidget);
+      expect(find.textContaining('fresh-tok-999'), findsWidgets);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Revoke Link'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Revoke Link').last);
+      await tester.pumpAndSettle();
+      expect(revoked, isTrue);
+    },
+  );
 }

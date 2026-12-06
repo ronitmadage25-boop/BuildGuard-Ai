@@ -81,6 +81,29 @@ class ActivationResponse(BaseModel):
     role: str
 
 
+class ActivationTokenValidateResponse(BaseModel):
+    valid: bool
+    email: EmailStr
+    full_name: str
+    company_name: str
+    role: str
+    expires_at: datetime
+
+
+class ActivationTokenIssueResponse(BaseModel):
+    employee_id: uuid.UUID
+    email: EmailStr
+    status: str
+    activation_expires_at: datetime
+    activation_token: str | None = Field(
+        default=None,
+        description=(
+            "Single-use activation token returned in non-production "
+            "environments for local onboarding link sharing; omitted in production."
+        ),
+    )
+
+
 class EmployeeCreateRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=200)

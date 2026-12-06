@@ -18,10 +18,12 @@ from app.modules.identity.dependencies import (
 )
 from app.modules.identity.models import User
 from app.modules.identity.schemas import (
+    ActivationTokenIssueResponse,
     EmployeeCreateRequest,
     EmployeeCreateResponse,
     EmployeeItemResponse,
     EmployeeStatusUpdateRequest,
+    MessageResponse,
 )
 
 router = APIRouter(prefix="/employees", tags=["employees"])
@@ -87,3 +89,46 @@ def update_employee_status(
         ip_address=get_client_ip(request),
         user_agent=get_user_agent(request),
     )
+
+
+@router.post(
+    "/{employee_id}/activation-token/regenerate",
+    response_model=ActivationTokenIssueResponse,
+)
+def regenerate_activation_token(
+    employee_id: uuid.UUID,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ActivationTokenIssueResponse:
+    """Revoke prior pending activation links and issue a new single-use activation token."""
+    return service.regenerate_employee_activation_token(
+        db,
+        admin_user=admin_user,
+        employee_id=employee_id,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+        settings=settings,
+    )
+
+
+@router.post(
+    "/{employee_id}/activation-token/revoke",
+    response_model=MessageResponse,
+)
+def revoke_activation_token(
+    employee_id: uuid.UUID,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Revoke all unused activation links for a pending employee account."""
+    service.revoke_employee_activation_tokens(
+        db,
+        admin_user=admin_user,
+        employee_id=employee_id,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+    return MessageResponse(message="Pending activation tokens revoked.")

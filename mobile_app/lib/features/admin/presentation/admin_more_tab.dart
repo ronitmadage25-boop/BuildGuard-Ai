@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/models/auth_models.dart';
 import '../../../core/models/crm_models.dart';
 import '../../../core/network/api_client.dart';
@@ -13,7 +14,56 @@ import '../../auth/auth_controller.dart';
 
 enum AdminMoreSection { employees, projects, construction, alerts, profile }
 
-class AdminMoreTab extends StatefulWidget {
+Future<void> openAdminMoreDestination(
+  BuildContext context, {
+  required AdminMoreSection section,
+  required AuthenticatedUser user,
+  required AuthController authController,
+  List<EmployeeItem>? employees,
+  bool loadingEmployees = false,
+  String? employeeError,
+  required Future<void> Function() onRefreshEmployees,
+}) {
+  final title = switch (section) {
+    AdminMoreSection.employees => 'Employees',
+    AdminMoreSection.projects => 'Projects',
+    AdminMoreSection.construction => 'Construction Progress',
+    AdminMoreSection.alerts => 'Notifications and Alerts',
+    AdminMoreSection.profile => 'Profile and Settings',
+  };
+
+  final body = switch (section) {
+    AdminMoreSection.employees => _AdminEmployeesSection(
+        api: authController.api,
+        currentUserId: user.id,
+        employees: employees,
+        loading: loadingEmployees,
+        error: employeeError,
+        onRefresh: onRefreshEmployees,
+      ),
+    AdminMoreSection.projects =>
+      _AdminProjectsSection(api: authController.api),
+    AdminMoreSection.construction =>
+      _AdminConstructionSection(api: authController.api),
+    AdminMoreSection.alerts => _AdminAlertsSection(api: authController.api),
+    AdminMoreSection.profile => ProfileTabView(
+        user: user,
+        authController: authController,
+      ),
+  };
+
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(title: Text(title)),
+        body: SafeArea(child: body),
+      ),
+    ),
+  );
+}
+
+class AdminMoreTab extends StatelessWidget {
   const AdminMoreTab({
     super.key,
     required this.user,
@@ -22,7 +72,6 @@ class AdminMoreTab extends StatefulWidget {
     required this.loadingEmployees,
     required this.employeeError,
     required this.onRefreshEmployees,
-    this.initialSection = AdminMoreSection.employees,
   });
 
   final AuthenticatedUser user;
@@ -31,87 +80,94 @@ class AdminMoreTab extends StatefulWidget {
   final bool loadingEmployees;
   final String? employeeError;
   final Future<void> Function() onRefreshEmployees;
-  final AdminMoreSection initialSection;
 
-  @override
-  State<AdminMoreTab> createState() => _AdminMoreTabState();
-}
-
-class _AdminMoreTabState extends State<AdminMoreTab> {
-  late AdminMoreSection _section;
-
-  @override
-  void initState() {
-    super.initState();
-    _section = widget.initialSection;
-  }
-
-  @override
-  void didUpdateWidget(covariant AdminMoreTab oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialSection != widget.initialSection) {
-      _section = widget.initialSection;
-    }
+  void _open(BuildContext context, AdminMoreSection section) {
+    openAdminMoreDestination(
+      context,
+      section: section,
+      user: user,
+      authController: authController,
+      employees: employees,
+      loadingEmployees: loadingEmployees,
+      employeeError: employeeError,
+      onRefreshEmployees: onRefreshEmployees,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final pendingCount =
+        employees?.where((e) => e.status == 'PENDING_ACTIVATION').length ?? 0;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
       children: [
-        Container(
-          width: double.infinity,
-          decoration: const BoxDecoration(
-            color: AppColors.white,
-            border: Border(bottom: BorderSide(color: AppColors.border)),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _chip('Employees', AdminMoreSection.employees),
-                const SizedBox(width: 8),
-                _chip('Projects', AdminMoreSection.projects),
-                const SizedBox(width: 8),
-                _chip('Construction', AdminMoreSection.construction),
-                const SizedBox(width: 8),
-                _chip('Alerts', AdminMoreSection.alerts),
-                const SizedBox(width: 8),
-                _chip('Profile', AdminMoreSection.profile),
-              ],
-            ),
+        const Text(
+          'Administration & Workspace',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.primaryText,
           ),
         ),
-        Expanded(
-          child: switch (_section) {
-            AdminMoreSection.employees => _AdminEmployeesSection(
-                api: widget.authController.api,
-                employees: widget.employees,
-                loading: widget.loadingEmployees,
-                error: widget.employeeError,
-                onRefresh: widget.onRefreshEmployees,
-              ),
-            AdminMoreSection.projects =>
-              _AdminProjectsSection(api: widget.authController.api),
-            AdminMoreSection.construction =>
-              _AdminConstructionSection(api: widget.authController.api),
-            AdminMoreSection.alerts =>
-              _AdminAlertsSection(api: widget.authController.api),
-            AdminMoreSection.profile => ProfileTabView(
-                user: widget.user,
-                authController: widget.authController,
-              ),
-          },
+        const SizedBox(height: 4),
+        Text(
+          '${user.displayName} · ${user.company.name}',
+          style: const TextStyle(
+            fontSize: 12.5,
+            color: AppColors.secondaryText,
+          ),
+        ),
+        const SizedBox(height: 16),
+        MoreMenuTile(
+          icon: Icons.badge_outlined,
+          title: 'Employees',
+          description: 'Manage workforce, roles, access & activation links',
+          trailing: pendingCount > 0
+              ? AppBadge(
+                  label: '$pendingCount pending',
+                  tone: BadgeTone.warning,
+                )
+              : null,
+          onTap: () => _open(context, AdminMoreSection.employees),
+        ),
+        const SizedBox(height: 10),
+        MoreMenuTile(
+          icon: Icons.domain_outlined,
+          title: 'Projects',
+          description: 'Manage residential/commercial towers, wings & teams',
+          onTap: () => _open(context, AdminMoreSection.projects),
+        ),
+        const SizedBox(height: 10),
+        MoreMenuTile(
+          icon: Icons.engineering_outlined,
+          title: 'Construction Progress',
+          description: 'Review field updates, site photos & publish logs',
+          onTap: () => _open(context, AdminMoreSection.construction),
+        ),
+        const SizedBox(height: 10),
+        MoreMenuTile(
+          icon: Icons.notifications_active_outlined,
+          title: 'Notifications and Alerts',
+          description: 'Review price variance alerts and integrity flags',
+          onTap: () => _open(context, AdminMoreSection.alerts),
+        ),
+        const SizedBox(height: 10),
+        MoreMenuTile(
+          icon: Icons.manage_accounts_outlined,
+          title: 'Profile and Settings',
+          description: 'Account verification, company info & password change',
+          onTap: () => _open(context, AdminMoreSection.profile),
+        ),
+        const SizedBox(height: 18),
+        MoreMenuTile(
+          icon: Icons.logout_outlined,
+          title: 'Sign Out',
+          description: 'Revoke local session and return to sign in',
+          isDestructive: true,
+          onTap: () => confirmAndSignOut(context, authController.logout),
         ),
       ],
-    );
-  }
-
-  Widget _chip(String label, AdminMoreSection target) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: _section == target,
-      onSelected: (_) => setState(() => _section = target),
     );
   }
 }
@@ -119,6 +175,7 @@ class _AdminMoreTabState extends State<AdminMoreTab> {
 class _AdminEmployeesSection extends StatefulWidget {
   const _AdminEmployeesSection({
     required this.api,
+    required this.currentUserId,
     required this.employees,
     required this.loading,
     required this.error,
@@ -126,6 +183,7 @@ class _AdminEmployeesSection extends StatefulWidget {
   });
 
   final ApiClient api;
+  final String currentUserId;
   final List<EmployeeItem>? employees;
   final bool loading;
   final String? error;
@@ -137,6 +195,139 @@ class _AdminEmployeesSection extends StatefulWidget {
 
 class _AdminEmployeesSectionState extends State<_AdminEmployeesSection> {
   String _statusFilter = 'ALL';
+  List<EmployeeItem>? _employees;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _employees = widget.employees;
+    _loading = widget.loading;
+    _error = widget.error;
+    if (_employees == null) {
+      _reload();
+    }
+  }
+
+  Future<void> _reload() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final list = await widget.api.listEmployees();
+      if (!mounted) return;
+      setState(() => _employees = list);
+      await widget.onRefresh();
+    } on ApiException catch (err) {
+      if (mounted) setState(() => _error = err.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Failed to load employees.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _showActivationShareDialog({
+    required String title,
+    required String subtitle,
+    required String token,
+  }) async {
+    final activationLink = AppConfig.buildActivationLink(token);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(subtitle, style: const TextStyle(fontSize: 13)),
+              const SizedBox(height: 12),
+              const Text(
+                'Activation Link (Share with Employee):',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.softBlue,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFBFDBFE)),
+                ),
+                child: SelectableText(
+                  activationLink,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Single-Use Token (Mobile / Manual):',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: SelectableText(
+                  token,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Single-use link. Share manually with the employee for local setup (email dispatch not enabled).',
+                style: TextStyle(fontSize: 11.5, color: AppColors.secondaryText),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: activationLink));
+              Navigator.of(ctx).pop();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Activation link copied to clipboard.'),
+                  ),
+                );
+              }
+            },
+            child: const Text('Copy Link & Close'),
+          ),
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: token));
+              Navigator.of(ctx).pop();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Activation token copied to clipboard.'),
+                  ),
+                );
+              }
+            },
+            child: const Text('Copy Token'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _openCreateEmployee() async {
     final created = await showModalBottomSheet<EmployeeCreateResult>(
@@ -150,60 +341,94 @@ class _AdminEmployeesSectionState extends State<_AdminEmployeesSection> {
     );
 
     if (created != null && mounted) {
-      await widget.onRefresh();
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Employee Provisioned'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '${created.employee.fullName} (${created.employee.email}) created as ${created.employee.role}.',
-                style: const TextStyle(fontSize: 13),
-              ),
-              if (created.activationToken != null) ...[
-                const SizedBox(height: 12),
-                const Text(
-                  'One-time Activation Token (Dev):',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.softBlue,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFBFDBFE)),
-                  ),
-                  child: SelectableText(
-                    created.activationToken!,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
-            ],
+      await _reload();
+      if (!mounted || created.activationToken == null) return;
+      await _showActivationShareDialog(
+        title: 'Employee Provisioned',
+        subtitle:
+            '${created.employee.fullName} (${created.employee.email}) created as ${created.employee.role}.',
+        token: created.activationToken!,
+      );
+    }
+  }
+
+  Future<void> _regenerateToken(EmployeeItem emp) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Regenerate Activation Link?'),
+        content: Text(
+          'Issue a new single-use activation link for ${emp.fullName}? Any previous unused link will stop working.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
           ),
-          actions: [
-            if (created.activationToken != null)
-              TextButton(
-                onPressed: () {
-                  Clipboard.setData(
-                    ClipboardData(text: created.activationToken!),
-                  );
-                  Navigator.of(ctx).pop();
-                },
-                child: const Text('Copy & Close'),
-              ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Done'),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Regenerate Link'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final res = await widget.api.regenerateActivationToken(emp.id);
+      if (!mounted) return;
+      await _reload();
+      if (!mounted) return;
+      await _showActivationShareDialog(
+        title: 'Activation Link Regenerated',
+        subtitle: 'Share this updated single-use link with ${res.email}.',
+        token: res.activationToken,
+      );
+    } on ApiException catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(err.message)));
+      }
+    }
+  }
+
+  Future<void> _revokeToken(EmployeeItem emp) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Revoke Activation Link?'),
+        content: Text(
+          'Revoke all pending activation links for ${emp.fullName}? They will not be able to activate until you generate a new link.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text(
+              'Revoke Link',
+              style: TextStyle(color: AppColors.error),
             ),
-          ],
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.api.revokeActivationToken(emp.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Pending activation links revoked for ${emp.email}.'),
         ),
       );
+      await _reload();
+    } on ApiException catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(err.message)));
+      }
     }
   }
 
@@ -247,7 +472,7 @@ class _AdminEmployeesSectionState extends State<_AdminEmployeesSection> {
         employeeId: emp.id,
         status: nextStatus,
       );
-      await widget.onRefresh();
+      await _reload();
     } on ApiException catch (err) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -258,7 +483,11 @@ class _AdminEmployeesSectionState extends State<_AdminEmployeesSection> {
 
   @override
   Widget build(BuildContext context) {
-    final filtered = (widget.employees ?? const <EmployeeItem>[]).where((e) {
+    final list = _employees ?? const <EmployeeItem>[];
+    final activeAdminCount = list
+        .where((e) => e.role == 'ADMIN' && e.status == 'ACTIVE')
+        .length;
+    final filtered = list.where((e) {
       return _statusFilter == 'ALL' || e.status == _statusFilter;
     }).toList();
 
@@ -272,7 +501,7 @@ class _AdminEmployeesSectionState extends State<_AdminEmployeesSection> {
         label: const Text('Add Employee'),
       ),
       body: RefreshIndicator(
-        onRefresh: widget.onRefresh,
+        onRefresh: _reload,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
           children: [
@@ -302,16 +531,16 @@ class _AdminEmployeesSectionState extends State<_AdminEmployeesSection> {
               ),
             ),
             const SizedBox(height: 12),
-            if (widget.error != null)
+            if (_error != null)
               AppBanner(
                 tone: BannerTone.error,
-                message: widget.error!,
+                message: _error!,
                 action: TextButton(
-                  onPressed: widget.onRefresh,
+                  onPressed: _reload,
                   child: const Text('Retry'),
                 ),
               )
-            else if (widget.loading)
+            else if (_loading && _employees == null)
               const SkeletonBox(height: 90)
             else if (filtered.isEmpty)
               const EmptyStateCard(
@@ -320,8 +549,15 @@ class _AdminEmployeesSectionState extends State<_AdminEmployeesSection> {
                 description: 'Add administrators or salespersons for your company.',
               )
             else
-              ...filtered.map(
-                (emp) => Padding(
+              ...filtered.map((emp) {
+                final isSelf = emp.id == widget.currentUserId;
+                final isLastActiveAdmin = emp.role == 'ADMIN' &&
+                    emp.status == 'ACTIVE' &&
+                    activeAdminCount <= 1;
+                final blockDisable =
+                    isSelf || (emp.status != 'DISABLED' && isLastActiveAdmin);
+
+                return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: AppCard(
                     padding: const EdgeInsets.all(14),
@@ -351,6 +587,7 @@ class _AdminEmployeesSectionState extends State<_AdminEmployeesSection> {
                                 ],
                               ),
                             ),
+                            const SizedBox(width: 8),
                             AppBadge(
                               label: emp.role,
                               tone: emp.role == 'ADMIN'
@@ -360,8 +597,10 @@ class _AdminEmployeesSectionState extends State<_AdminEmployeesSection> {
                           ],
                         ),
                         const SizedBox(height: 10),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             AppBadge(
                               label: emp.status == 'ACTIVE'
@@ -375,24 +614,51 @@ class _AdminEmployeesSectionState extends State<_AdminEmployeesSection> {
                                       ? BadgeTone.warning
                                       : BadgeTone.error,
                             ),
-                            TextButton(
-                              onPressed: () => _toggleStatus(emp),
-                              child: Text(
-                                emp.status == 'DISABLED' ? 'Activate' : 'Disable',
-                                style: TextStyle(
-                                  color: emp.status == 'DISABLED'
-                                      ? AppColors.primaryBlue
-                                      : AppColors.error,
+                            if (isSelf)
+                              const AppBadge(
+                                label: 'Current Session',
+                                tone: BadgeTone.neutral,
+                              )
+                            else if (isLastActiveAdmin)
+                              const AppBadge(
+                                label: 'Protected (Last Admin)',
+                                tone: BadgeTone.neutral,
+                              ),
+                            if (emp.status == 'PENDING_ACTIVATION') ...[
+                              TextButton.icon(
+                                onPressed: () => _regenerateToken(emp),
+                                icon: const Icon(Icons.refresh, size: 16),
+                                label: const Text('Regenerate Link'),
+                              ),
+                              TextButton(
+                                onPressed: () => _revokeToken(emp),
+                                child: const Text(
+                                  'Revoke Link',
+                                  style: TextStyle(color: AppColors.warning),
                                 ),
                               ),
-                            ),
+                            ],
+                            if (!blockDisable)
+                              TextButton(
+                                onPressed: () => _toggleStatus(emp),
+                                child: Text(
+                                  emp.status == 'DISABLED'
+                                      ? 'Activate'
+                                      : 'Disable',
+                                  style: TextStyle(
+                                    color: emp.status == 'DISABLED'
+                                        ? AppColors.primaryBlue
+                                        : AppColors.error,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ],
                     ),
                   ),
-                ),
-              ),
+                );
+              }),
           ],
         ),
       ),

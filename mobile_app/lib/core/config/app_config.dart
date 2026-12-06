@@ -16,6 +16,11 @@ class AppConfig {
     defaultValue: '',
   );
 
+  static const String _rawWebPortalUrl = String.fromEnvironment(
+    'WEB_PORTAL_URL',
+    defaultValue: '',
+  );
+
   static AppEnvironment get environment {
     if (_rawEnv.toLowerCase() == 'production') {
       return AppEnvironment.production;
@@ -62,5 +67,27 @@ class AppConfig {
     }
 
     return resolved;
+  }
+
+  /// Base web portal URL used to format shareable employee activation links.
+  static String get webPortalUrl {
+    final configured = _rawWebPortalUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (configured.isNotEmpty) {
+      return configured;
+    }
+    if (environment == AppEnvironment.development) {
+      return 'http://localhost:5173';
+    }
+    return '';
+  }
+
+  /// Build an employee activation URL when a web portal origin is configured.
+  static String buildActivationLink(String rawToken) {
+    final encoded = Uri.encodeQueryComponent(rawToken.trim());
+    final portal = webPortalUrl;
+    if (portal.isEmpty) {
+      return '/activate?token=$encoded';
+    }
+    return '$portal/activate?token=$encoded';
   }
 }

@@ -1,4 +1,7 @@
 import type {
+  ActivationResponse,
+  ActivationTokenIssueResponse,
+  ActivationTokenValidateResponse,
   AdminDashboardSummary,
   ApprovalStatus,
   AuditLogItem,
@@ -279,6 +282,22 @@ export const authApi = {
     inMemoryAccessToken = null
     return res
   },
+
+  validateActivationToken(token: string): Promise<ActivationTokenValidateResponse> {
+    const qs = buildQuery({ token })
+    return apiRequest<ActivationTokenValidateResponse>(
+      `/api/v1/auth/activate/validate${qs}`,
+      { method: 'GET', skipAuth: true },
+    )
+  },
+
+  activateAccount(token: string, password: string): Promise<ActivationResponse> {
+    return apiRequest<ActivationResponse>('/api/v1/auth/activate', {
+      method: 'POST',
+      skipAuth: true,
+      body: JSON.stringify({ token: token.trim(), password }),
+    })
+  },
 }
 
 export const employeesApi = {
@@ -313,6 +332,22 @@ export const employeesApi = {
         method: 'PATCH',
         body: JSON.stringify({ status }),
       },
+    )
+  },
+
+  regenerateActivationToken(
+    employeeId: string,
+  ): Promise<ActivationTokenIssueResponse> {
+    return apiRequest<ActivationTokenIssueResponse>(
+      `/api/v1/employees/${employeeId}/activation-token/regenerate`,
+      { method: 'POST' },
+    )
+  },
+
+  revokeActivationToken(employeeId: string): Promise<{ message: string }> {
+    return apiRequest<{ message: string }>(
+      `/api/v1/employees/${employeeId}/activation-token/revoke`,
+      { method: 'POST' },
     )
   },
 }

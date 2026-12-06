@@ -28,7 +28,6 @@ class AdminShell extends StatefulWidget {
 
 class _AdminShellState extends State<AdminShell> {
   int _selectedIndex = 0;
-  AdminMoreSection _moreSection = AdminMoreSection.employees;
 
   AdminDashboardSummary? _summary;
   List<EmployeeItem>? _employees;
@@ -75,10 +74,16 @@ class _AdminShellState extends State<AdminShell> {
   }
 
   void _openMore(AdminMoreSection section) {
-    setState(() {
-      _moreSection = section;
-      _selectedIndex = 4;
-    });
+    openAdminMoreDestination(
+      context,
+      section: section,
+      user: widget.user,
+      authController: widget.authController,
+      employees: _employees,
+      loadingEmployees: _loading,
+      employeeError: _error,
+      onRefreshEmployees: _loadEmployeesOnly,
+    );
   }
 
   @override
@@ -107,7 +112,6 @@ class _AdminShellState extends State<AdminShell> {
         loadingEmployees: _loading,
         employeeError: _error,
         onRefreshEmployees: _loadEmployeesOnly,
-        initialSection: _moreSection,
       ),
     ];
 
@@ -154,7 +158,15 @@ class _AdminShellState extends State<AdminShell> {
           ),
         ],
       ),
-      body: SafeArea(child: pages[_selectedIndex]),
+      body: SafeArea(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: KeyedSubtree(
+            key: ValueKey(_selectedIndex),
+            child: pages[_selectedIndex],
+          ),
+        ),
+      ),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           border: Border(top: BorderSide(color: AppColors.border)),
@@ -375,29 +387,31 @@ class _AdminOverviewTab extends StatelessWidget {
             const SizedBox(height: 12),
             AppCard(
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Workforce Overview',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.primaryText,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Workforce Overview',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryText,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '$totalEmp staff · $activeEmp active · $pendingEmp pending',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.secondaryText,
+                        const SizedBox(height: 4),
+                        Text(
+                          '$totalEmp staff · $activeEmp active · $pendingEmp pending',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.secondaryText,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 10),
                   OutlinedButton(
                     onPressed: () => onOpenMore(AdminMoreSection.employees),
                     child: const Text('Manage'),

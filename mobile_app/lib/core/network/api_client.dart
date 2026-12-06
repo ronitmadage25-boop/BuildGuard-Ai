@@ -106,6 +106,31 @@ class ApiClient {
     await storage.clear();
   }
 
+  /// Validate a single-use employee activation token without consuming it.
+  Future<ActivationTokenValidation> validateActivationToken(String token) async {
+    final path = _withQuery('/api/v1/auth/activate/validate', {
+      'token': token.trim(),
+    });
+    final response = await _sendRaw('GET', path);
+    return ActivationTokenValidation.fromJson(_decodeJsonMap(response));
+  }
+
+  /// Activate a pending employee account with a single-use token and password.
+  Future<ActivationResult> activateAccount({
+    required String token,
+    required String password,
+  }) async {
+    final response = await _sendRaw(
+      'POST',
+      '/api/v1/auth/activate',
+      body: {
+        'token': token.trim(),
+        'password': password,
+      },
+    );
+    return ActivationResult.fromJson(_decodeJsonMap(response));
+  }
+
   Future<List<EmployeeItem>> listEmployees() async {
     final data = await _authorizedRequest('GET', '/api/v1/employees');
     final list = data as List<dynamic>;
@@ -151,6 +176,23 @@ class ApiClient {
       body: {'status': status},
     );
     return EmployeeItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<ActivationTokenIssueResult> regenerateActivationToken(
+    String employeeId,
+  ) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/employees/$employeeId/activation-token/regenerate',
+    );
+    return ActivationTokenIssueResult.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<void> revokeActivationToken(String employeeId) async {
+    await _authorizedRequest(
+      'POST',
+      '/api/v1/employees/$employeeId/activation-token/revoke',
+    );
   }
 
   // Phase 4: Dashboard & Analytics

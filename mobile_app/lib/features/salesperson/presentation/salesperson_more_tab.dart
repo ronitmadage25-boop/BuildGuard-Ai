@@ -15,88 +15,114 @@ import '../../auth/auth_controller.dart';
 
 enum SalesMoreSection { construction, calling, profile }
 
-class SalespersonMoreTab extends StatefulWidget {
+Future<void> openSalesMoreDestination(
+  BuildContext context, {
+  required SalesMoreSection section,
+  required AuthenticatedUser user,
+  required AuthController authController,
+}) {
+  final title = switch (section) {
+    SalesMoreSection.construction => 'Construction Updates',
+    SalesMoreSection.calling => 'Business Calling',
+    SalesMoreSection.profile => 'Profile & Settings',
+  };
+
+  final body = switch (section) {
+    SalesMoreSection.construction =>
+      _SalesConstructionView(api: authController.api),
+    SalesMoreSection.calling => const _SalesCallingPlaceholderView(),
+    SalesMoreSection.profile => ProfileTabView(
+        user: user,
+        authController: authController,
+      ),
+  };
+
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(title: Text(title)),
+        body: SafeArea(child: body),
+      ),
+    ),
+  );
+}
+
+class SalespersonMoreTab extends StatelessWidget {
   const SalespersonMoreTab({
     super.key,
     required this.user,
     required this.authController,
-    this.initialSection = SalesMoreSection.construction,
   });
 
   final AuthenticatedUser user;
   final AuthController authController;
-  final SalesMoreSection initialSection;
-
-  @override
-  State<SalespersonMoreTab> createState() => _SalespersonMoreTabState();
-}
-
-class _SalespersonMoreTabState extends State<SalespersonMoreTab> {
-  late SalesMoreSection _section;
-
-  @override
-  void initState() {
-    super.initState();
-    _section = widget.initialSection;
-  }
-
-  @override
-  void didUpdateWidget(covariant SalespersonMoreTab oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialSection != widget.initialSection) {
-      _section = widget.initialSection;
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return ListView(
+      padding: const EdgeInsets.all(16),
       children: [
-        Container(
-          width: double.infinity,
-          decoration: const BoxDecoration(
-            color: AppColors.white,
-            border: Border(bottom: BorderSide(color: AppColors.border)),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                ChoiceChip(
-                  label: const Text('Construction'),
-                  selected: _section == SalesMoreSection.construction,
-                  onSelected: (_) =>
-                      setState(() => _section = SalesMoreSection.construction),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Calling'),
-                  selected: _section == SalesMoreSection.calling,
-                  onSelected: (_) =>
-                      setState(() => _section = SalesMoreSection.calling),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Profile'),
-                  selected: _section == SalesMoreSection.profile,
-                  onSelected: (_) =>
-                      setState(() => _section = SalesMoreSection.profile),
-                ),
-              ],
-            ),
+        const Text(
+          'More Options',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.primaryText,
           ),
         ),
-        Expanded(
-          child: switch (_section) {
-            SalesMoreSection.construction =>
-              _SalesConstructionView(api: widget.authController.api),
-            SalesMoreSection.calling => const _SalesCallingPlaceholderView(),
-            SalesMoreSection.profile => ProfileTabView(
-                user: widget.user,
-                authController: widget.authController,
-              ),
-          },
+        const SizedBox(height: 4),
+        Text(
+          '${user.displayName} · ${user.company.name}',
+          style: const TextStyle(
+            fontSize: 12.5,
+            color: AppColors.secondaryText,
+          ),
+        ),
+        const SizedBox(height: 16),
+        MoreMenuTile(
+          icon: Icons.construction_outlined,
+          title: 'Construction Updates',
+          description: 'Submit site progress photos and view approved logs',
+          onTap: () => openSalesMoreDestination(
+            context,
+            section: SalesMoreSection.construction,
+            user: user,
+            authController: authController,
+          ),
+        ),
+        const SizedBox(height: 10),
+        MoreMenuTile(
+          icon: Icons.phone_in_talk_outlined,
+          title: 'Business Calling',
+          description: 'Office-network calling status and Phase 5 rollout',
+          trailing: const AppBadge(label: 'Phase 5', tone: BadgeTone.warning),
+          onTap: () => openSalesMoreDestination(
+            context,
+            section: SalesMoreSection.calling,
+            user: user,
+            authController: authController,
+          ),
+        ),
+        const SizedBox(height: 10),
+        MoreMenuTile(
+          icon: Icons.manage_accounts_outlined,
+          title: 'Profile and Settings',
+          description: 'Account details, role verification and password settings',
+          onTap: () => openSalesMoreDestination(
+            context,
+            section: SalesMoreSection.profile,
+            user: user,
+            authController: authController,
+          ),
+        ),
+        const SizedBox(height: 18),
+        MoreMenuTile(
+          icon: Icons.logout_outlined,
+          title: 'Sign Out',
+          description: 'Revoke local session and return to sign in',
+          isDestructive: true,
+          onTap: () => confirmAndSignOut(context, authController.logout),
         ),
       ],
     );

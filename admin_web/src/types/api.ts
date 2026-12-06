@@ -63,6 +63,29 @@ export interface EmployeeCreateResponse extends EmployeeItem {
   activation_token: string | null
 }
 
+export interface ActivationTokenValidateResponse {
+  valid: boolean
+  email: string
+  full_name: string
+  company_name: string
+  role: UserRole
+  expires_at: string
+}
+
+export interface ActivationResponse {
+  message: string
+  email: string
+  role: UserRole
+}
+
+export interface ActivationTokenIssueResponse {
+  employee_id: string
+  email: string
+  status: AccountStatus
+  activation_expires_at: string
+  activation_token: string | null
+}
+
 export interface HealthResponse {
   status: string
   service: string

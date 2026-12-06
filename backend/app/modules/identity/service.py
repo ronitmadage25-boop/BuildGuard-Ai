@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import Settings
@@ -31,6 +31,8 @@ from app.modules.identity.models import (
     User,
 )
 from app.modules.identity.schemas import (
+    ActivationTokenIssueResponse,
+    ActivationTokenValidateResponse,
     AuthenticatedUserResponse,
     CompanySummary,
     EmployeeCreateRequest,
@@ -514,40 +516,57 @@ def change_user_password(
     db.commit()
 
 
-def activate_employee_account(
+def _invalidate_pending_activation_tokens(
+    db: Session,
+    *,
+    user_id: uuid.UUID,
+    now: datetime,
+) -> int:
+    """Mark any unused activation tokens for a user as invalidated."""
+    res = db.execute(
+        update(AccountActivationToken)
+        .where(
+            AccountActivationToken.user_id == user_id,
+            AccountActivationToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    return int(res.rowcount or 0)
+
+
+def _lookup_activation_for_user(
     db: Session,
     *,
     raw_token: str,
-    password: str,
-    ip_address: str,
-    user_agent: str | None,
-) -> tuple[str, str]:
-    """Consume a single-use activation token, set Argon2id password, and activate account."""
-    try:
-        validate_password_strength(password)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
-    now = utc_now()
-    activation = db.scalar(
-        select(AccountActivationToken)
-        .where(AccountActivationToken.token_hash == hash_token(raw_token))
-        .with_for_update()
+    lock_row: bool,
+) -> tuple[AccountActivationToken, User]:
+    stmt = select(AccountActivationToken).where(
+        AccountActivationToken.token_hash == hash_token(raw_token.strip())
     )
+    if lock_row:
+        stmt = stmt.with_for_update()
+
+    activation = db.scalar(stmt)
     if activation is None or activation.used_at is not None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or already used activation token.",
+            detail="Invalid, revoked, or already used activation token.",
         )
+
+    now = utc_now()
     if activation.expires_at <= now:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Activation token has expired.",
+            detail="Activation token has expired. Ask your administrator to issue a new activation link.",
         )
 
     user = db.scalar(
         select(User)
-        .options(joinedload(User.company), joinedload(User.role))
+        .options(
+            joinedload(User.company),
+            joinedload(User.role),
+            joinedload(User.profile),
+        )
         .where(
             User.id == activation.user_id,
             User.company_id == activation.company_id,
@@ -568,12 +587,53 @@ def activate_employee_account(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Account is already active.",
         )
+    return activation, user
+
+
+def validate_activation_token(
+    db: Session,
+    *,
+    raw_token: str,
+) -> ActivationTokenValidateResponse:
+    """Validate an employee activation token without consuming it."""
+    activation, user = _lookup_activation_for_user(
+        db, raw_token=raw_token, lock_row=False
+    )
+    return ActivationTokenValidateResponse(
+        valid=True,
+        email=user.email,
+        full_name=user.profile.full_name if user.profile else user.email,
+        company_name=user.company.name,
+        role=user.role.name,
+        expires_at=activation.expires_at,
+    )
+
+
+def activate_employee_account(
+    db: Session,
+    *,
+    raw_token: str,
+    password: str,
+    ip_address: str,
+    user_agent: str | None,
+) -> tuple[str, str]:
+    """Consume a single-use activation token, set Argon2id password, and activate account."""
+    try:
+        validate_password_strength(password)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    now = utc_now()
+    activation, user = _lookup_activation_for_user(
+        db, raw_token=raw_token, lock_row=True
+    )
 
     user.password_hash = hash_password(password)
     user.status = "ACTIVE"
     user.is_active = True
     user.token_version += 1
     activation.used_at = now
+    _invalidate_pending_activation_tokens(db, user_id=user.id, now=now)
 
     record_audit_log(
         db,
@@ -738,12 +798,44 @@ def update_employee_status(
         )
 
     previous_status = target_user.status
+    if previous_status == "PENDING_ACTIVATION" and payload.status == "ACTIVE":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Pending employees must activate their account and set a password using an activation link.",
+        )
+
+    if (
+        payload.status == "DISABLED"
+        and target_user.role.name == "ADMIN"
+        and target_user.status == "ACTIVE"
+        and target_user.is_active
+    ):
+        active_admin_count = (
+            db.scalar(
+                select(func.count(User.id))
+                .join(Role, Role.id == User.role_id)
+                .where(
+                    User.company_id == admin_user.company_id,
+                    User.status == "ACTIVE",
+                    User.is_active.is_(True),
+                    Role.name == "ADMIN",
+                )
+            )
+            or 0
+        )
+        if active_admin_count <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot disable the last active administrator in your organization.",
+            )
+
     now = utc_now()
     target_user.status = payload.status
     target_user.is_active = payload.status == "ACTIVE"
 
     if payload.status == "DISABLED":
         target_user.token_version += 1
+        _invalidate_pending_activation_tokens(db, user_id=target_user.id, now=now)
         db.execute(
             update(RefreshToken)
             .where(
@@ -769,3 +861,116 @@ def update_employee_status(
     db.commit()
     db.refresh(target_user)
     return serialize_employee_item(target_user)
+
+
+def regenerate_employee_activation_token(
+    db: Session,
+    *,
+    admin_user: User,
+    employee_id: uuid.UUID,
+    ip_address: str,
+    user_agent: str | None,
+    settings: Settings,
+) -> ActivationTokenIssueResponse:
+    """Revoke prior unused tokens and issue a fresh single-use token for a pending employee."""
+    target_user = db.scalar(
+        select(User)
+        .options(joinedload(User.role))
+        .where(
+            User.id == employee_id,
+            User.company_id == admin_user.company_id,
+        )
+    )
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Employee not found in your company.",
+        )
+    if target_user.status != "PENDING_ACTIVATION":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Activation links can only be regenerated for pending employees.",
+        )
+
+    now = utc_now()
+    _invalidate_pending_activation_tokens(db, user_id=target_user.id, now=now)
+
+    raw_activation_token = generate_opaque_token(36)
+    expires_at = now + timedelta(hours=settings.activation_token_expire_hours)
+    db.add(
+        AccountActivationToken(
+            company_id=admin_user.company_id,
+            user_id=target_user.id,
+            token_hash=hash_token(raw_activation_token),
+            expires_at=expires_at,
+            created_by_user_id=admin_user.id,
+        )
+    )
+    record_audit_log(
+        db,
+        company_id=admin_user.company_id,
+        actor_user_id=admin_user.id,
+        actor_role=admin_user.role.name,
+        action="EMPLOYEE_ACTIVATION_REGENERATED",
+        resource_type="user",
+        resource_id=str(target_user.id),
+        ip_address=ip_address,
+        user_agent=user_agent,
+        details={"expires_at": expires_at.isoformat()},
+    )
+    db.commit()
+
+    return ActivationTokenIssueResponse(
+        employee_id=target_user.id,
+        email=target_user.email,
+        status=target_user.status,
+        activation_expires_at=expires_at,
+        activation_token=(
+            raw_activation_token if settings.app_env != "production" else None
+        ),
+    )
+
+
+def revoke_employee_activation_tokens(
+    db: Session,
+    *,
+    admin_user: User,
+    employee_id: uuid.UUID,
+    ip_address: str,
+    user_agent: str | None,
+) -> None:
+    """Revoke all unused activation tokens for a pending employee without disabling permanently."""
+    target_user = db.scalar(
+        select(User).where(
+            User.id == employee_id,
+            User.company_id == admin_user.company_id,
+        )
+    )
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Employee not found in your company.",
+        )
+    if target_user.status != "PENDING_ACTIVATION":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Activation tokens can only be revoked for pending employees.",
+        )
+
+    now = utc_now()
+    revoked_count = _invalidate_pending_activation_tokens(
+        db, user_id=target_user.id, now=now
+    )
+    record_audit_log(
+        db,
+        company_id=admin_user.company_id,
+        actor_user_id=admin_user.id,
+        actor_role=admin_user.role.name,
+        action="EMPLOYEE_ACTIVATION_REVOKED",
+        resource_type="user",
+        resource_id=str(target_user.id),
+        ip_address=ip_address,
+        user_agent=user_agent,
+        details={"revoked_token_count": revoked_count},
+    )
+    db.commit()

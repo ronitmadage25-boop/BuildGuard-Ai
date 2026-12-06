@@ -2,14 +2,18 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import {
   Check,
   Copy,
+  ExternalLink,
+  KeyRound,
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   UserCheck,
   UserX,
   Users,
 } from 'lucide-react'
 
+import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Button } from '../components/ui/Button'
 import { AlertBanner, EmptyState } from '../components/ui/Feedback'
 import { Input } from '../components/ui/Input'
@@ -19,7 +23,6 @@ import { useAuth } from '../context/useAuth'
 import { ApiError, employeesApi } from '../lib/api'
 import type {
   AccountStatus,
-  EmployeeCreateResponse,
   EmployeeItem,
   UserRole,
 } from '../types/api'
@@ -57,10 +60,19 @@ export function EmployeesPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [isCreating, setIsCreating] = useState(false)
 
-  const [createdResult, setCreatedResult] = useState<EmployeeCreateResponse | null>(
-    null,
-  )
-  const [copiedToken, setCopiedToken] = useState(false)
+  const [activationLinkInfo, setActivationLinkInfo] = useState<{
+    fullName: string
+    email: string
+    role: UserRole
+    status: AccountStatus
+    activationToken: string | null
+    expiresAt: string
+    isRegenerated?: boolean
+  } | null>(null)
+  const [copiedMode, setCopiedMode] = useState<'link' | 'token' | null>(null)
+  const [revokeTarget, setRevokeTarget] = useState<EmployeeItem | null>(null)
+  const [isRevokingToken, setIsRevokingToken] = useState(false)
+  const [regeneratingId, setRegeneratingId] = useState<string | null>(null)
 
   const [statusTarget, setStatusTarget] = useState<{
     employee: EmployeeItem
@@ -108,6 +120,14 @@ export function EmployeesPage() {
       active = false
     }
   }, [])
+
+  const activeAdminCount = useMemo(
+    () =>
+      employees.filter(
+        (emp) => emp.role === 'ADMIN' && emp.status === 'ACTIVE' && emp.is_active,
+      ).length,
+    [employees],
+  )
 
   const filteredEmployees = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -157,8 +177,15 @@ export function EmployeesPage() {
         designation: '',
         role: 'SALESPERSON',
       })
-      setCreatedResult(created)
-      setCopiedToken(false)
+      setActivationLinkInfo({
+        fullName: created.full_name,
+        email: created.email,
+        role: created.role,
+        status: created.status,
+        activationToken: created.activation_token,
+        expiresAt: created.activation_expires_at,
+      })
+      setCopiedMode(null)
       setActionFeedback({
         tone: 'success',
         message: `Employee account created for ${created.email} (${created.status}).`,
@@ -201,9 +228,66 @@ export function EmployeesPage() {
     }
   }
 
-  async function handleCopyToken(token: string) {
-    await navigator.clipboard.writeText(token)
-    setCopiedToken(true)
+  async function handleCopyText(text: string, mode: 'link' | 'token') {
+    await navigator.clipboard.writeText(text)
+    setCopiedMode(mode)
+  }
+
+  async function handleRegenerateToken(emp: EmployeeItem) {
+    setRegeneratingId(emp.id)
+    setActionFeedback(null)
+    try {
+      const res = await employeesApi.regenerateActivationToken(emp.id)
+      setActivationLinkInfo({
+        fullName: emp.full_name,
+        email: res.email,
+        role: emp.role,
+        status: res.status,
+        activationToken: res.activation_token,
+        expiresAt: res.activation_expires_at,
+        isRegenerated: true,
+      })
+      setCopiedMode(null)
+      setActionFeedback({
+        tone: 'success',
+        message: `Generated a new activation link for ${emp.full_name}. Prior links were revoked.`,
+      })
+    } catch (err) {
+      setActionFeedback({
+        tone: 'error',
+        message:
+          err instanceof ApiError
+            ? err.message
+            : 'Unable to regenerate activation link.',
+      })
+    } finally {
+      setRegeneratingId(null)
+    }
+  }
+
+  async function handleConfirmRevokeToken() {
+    if (!revokeTarget) return
+    setIsRevokingToken(true)
+    setActionFeedback(null)
+    try {
+      await employeesApi.revokeActivationToken(revokeTarget.id)
+      setActionFeedback({
+        tone: 'success',
+        message: `Pending activation link(s) revoked for ${revokeTarget.full_name}. Issue a new link whenever ready.`,
+      })
+      setRevokeTarget(null)
+    } catch (err) {
+      setActionFeedback({
+        tone: 'error',
+        message:
+          err instanceof ApiError
+            ? err.message
+            : 'Failed to revoke pending activation link.',
+      })
+      setRevokeTarget(null)
+    } finally {
+      setIsRevokingToken(false)
+    }
   }
 
   return (
@@ -358,6 +442,10 @@ export function EmployeesPage() {
                   const isSelf = emp.id === currentUser?.id
                   const isDisabled = emp.status === 'DISABLED'
                   const isPending = emp.status === 'PENDING_ACTIVATION'
+                  const isLastActiveAdmin =
+                    emp.role === 'ADMIN' &&
+                    emp.status === 'ACTIVE' &&
+                    activeAdminCount <= 1
 
                   return (
                     <tr key={emp.id} className="hover:bg-[#F8FAFC]/70 transition-colors">
@@ -384,23 +472,46 @@ export function EmployeesPage() {
                       </td>
                       <td className="px-5 py-4 text-right">
                         {isSelf ? (
-                          <span className="text-xs font-medium text-[#64748B]">
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-[#64748B]">
+                            <ShieldAlert className="h-3.5 w-3.5" />
                             Current Session
                           </span>
+                        ) : isLastActiveAdmin ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-[#64748B]">
+                            <ShieldAlert className="h-3.5 w-3.5 text-[#2563EB]" />
+                            Protected (Last Admin)
+                          </span>
                         ) : isPending ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              setStatusTarget({
-                                employee: emp,
-                                nextStatus: 'DISABLED',
-                              })
-                            }
-                            leftIcon={<UserX className="h-3.5 w-3.5 text-[#EF4444]" />}
-                          >
-                            Revoke
-                          </Button>
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              isLoading={regeneratingId === emp.id}
+                              onClick={() => void handleRegenerateToken(emp)}
+                              leftIcon={<KeyRound className="h-3.5 w-3.5 text-[#2563EB]" />}
+                            >
+                              Regenerate Link
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setRevokeTarget(emp)}
+                            >
+                              Revoke Link
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                setStatusTarget({
+                                  employee: emp,
+                                  nextStatus: 'DISABLED',
+                                })
+                              }
+                            >
+                              Disable
+                            </Button>
+                          </div>
                         ) : isDisabled ? (
                           <Button
                             size="sm"
@@ -545,75 +656,126 @@ export function EmployeesPage() {
         </form>
       </Modal>
 
-      {/* One-Time Dev Activation Token Handoff Modal */}
+      {/* Secure Activation Link & Dev Token Handoff Modal */}
       <Modal
-        open={Boolean(createdResult)}
-        onClose={() => setCreatedResult(null)}
-        title="Employee Account Provisioned"
-        description="Share this single-use activation token securely with the employee."
+        open={Boolean(activationLinkInfo)}
+        onClose={() => setActivationLinkInfo(null)}
+        title={
+          activationLinkInfo?.isRegenerated
+            ? 'New Activation Link Issued'
+            : 'Employee Account Provisioned'
+        }
+        description="Share this single-use activation link securely with the employee. Email delivery is not configured in local development."
       >
-        {createdResult && (
-          <div className="space-y-4">
-            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs space-y-1.5">
-              <p>
-                <span className="font-semibold text-[#0F172A]">Employee:</span>{' '}
-                {createdResult.full_name} ({createdResult.email})
-              </p>
-              <p>
-                <span className="font-semibold text-[#0F172A]">Role:</span>{' '}
-                {createdResult.role}
-              </p>
-              <p>
-                <span className="font-semibold text-[#0F172A]">Status:</span>{' '}
-                {createdResult.status}
-              </p>
-            </div>
-
-            {createdResult.activation_token ? (
-              <div className="space-y-2">
-                <p className="text-xs font-medium text-[#0F172A]">
-                  One-Time Activation Token (Development Handoff)
+        {activationLinkInfo && (() => {
+          const linkUrl = activationLinkInfo.activationToken
+            ? `${window.location.origin}/activate?token=${encodeURIComponent(activationLinkInfo.activationToken)}`
+            : null
+          return (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs space-y-1.5">
+                <p>
+                  <span className="font-semibold text-[#0F172A]">Employee:</span>{' '}
+                  {activationLinkInfo.fullName} ({activationLinkInfo.email})
                 </p>
-                <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50/70 p-3">
-                  <code className="flex-1 break-all text-xs font-mono text-[#0F172A]">
-                    {createdResult.activation_token}
-                  </code>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      void handleCopyToken(createdResult.activation_token!)
-                    }
-                    leftIcon={
-                      copiedToken ? (
-                        <Check className="h-3.5 w-3.5 text-[#10B981]" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )
-                    }
-                  >
-                    {copiedToken ? 'Copied' : 'Copy'}
-                  </Button>
-                </div>
-                <p className="text-[11px] text-[#64748B]">
-                  Activate via <code>POST /api/v1/auth/activate</code>. This token
-                  is shown once and stored only as a SHA-256 hash on the server.
+                <p>
+                  <span className="font-semibold text-[#0F172A]">Role:</span>{' '}
+                  {activationLinkInfo.role}
+                </p>
+                <p>
+                  <span className="font-semibold text-[#0F172A]">Expires:</span>{' '}
+                  {new Date(activationLinkInfo.expiresAt).toLocaleString()}
                 </p>
               </div>
-            ) : (
-              <AlertBanner tone="info">
-                An activation link was dispatched via the configured delivery
-                pipeline.
-              </AlertBanner>
-            )}
 
-            <div className="flex justify-end pt-2">
-              <Button onClick={() => setCreatedResult(null)}>Done</Button>
+              {linkUrl && activationLinkInfo.activationToken ? (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-[#0F172A]">
+                      Secure Activation Link (Single-Use)
+                    </p>
+                    <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50/70 p-3">
+                      <code className="flex-1 break-all text-xs font-mono text-[#0F172A]">
+                        {linkUrl}
+                      </code>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleCopyText(linkUrl, 'link')}
+                        leftIcon={
+                          copiedMode === 'link' ? (
+                            <Check className="h-3.5 w-3.5 text-[#10B981]" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )
+                        }
+                      >
+                        {copiedMode === 'link' ? 'Copied' : 'Copy Link'}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyText(
+                          activationLinkInfo.activationToken!,
+                          'token',
+                        )
+                      }
+                      className="font-medium text-[#2563EB] hover:underline"
+                    >
+                      {copiedMode === 'token'
+                        ? 'Copied raw token for Mobile App'
+                        : 'Copy raw token for Mobile App'}
+                    </button>
+                    <a
+                      href={linkUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-[#0F172A] hover:text-[#2563EB]"
+                    >
+                      Open Activation Page <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+
+                  <p className="text-[11px] text-[#64748B]">
+                    Single-use SHA-256 hashed token. Share manually via secure
+                    channel; automated email sending requires a configured
+                    provider.
+                  </p>
+                </div>
+              ) : (
+                <AlertBanner tone="info">
+                  Activation tokens are withheld in production API responses.
+                  Use your configured invitation transport.
+                </AlertBanner>
+              )}
+
+              <div className="flex justify-end pt-2">
+                <Button onClick={() => setActivationLinkInfo(null)}>Done</Button>
+              </div>
             </div>
-          </div>
-        )}
+          )
+        })()}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(revokeTarget)}
+        onClose={() => !isRevokingToken && setRevokeTarget(null)}
+        onConfirm={handleConfirmRevokeToken}
+        title="Revoke Pending Activation Link?"
+        description={
+          revokeTarget
+            ? `Revoking active links for ${revokeTarget.full_name} prevents activation until you regenerate a new link.`
+            : undefined
+        }
+        confirmLabel="Revoke Activation Links"
+        tone="danger"
+        isLoading={isRevokingToken}
+      />
 
       {/* Confirm Status Change Modal */}
       <Modal

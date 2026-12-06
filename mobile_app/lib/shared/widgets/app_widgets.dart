@@ -321,3 +321,133 @@ class EmptyStateCard extends StatelessWidget {
     );
   }
 }
+
+class MoreMenuTile extends StatelessWidget {
+  const MoreMenuTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.onTap,
+    this.trailing,
+    this.isDestructive = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+  final Widget? trailing;
+  final bool isDestructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final iconBg = isDestructive ? AppColors.softError : AppColors.softBlue;
+    final iconColor = isDestructive ? AppColors.error : AppColors.primaryBlue;
+    final titleColor =
+        isDestructive ? const Color(0xFFB91C1C) : AppColors.primaryText;
+
+    return Material(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(
+              color: isDestructive ? const Color(0xFFFECACA) : AppColors.border,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x060F172A),
+                blurRadius: 6,
+                offset: Offset(0, 2),
+              ),
+            ],
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 20, color: iconColor),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: titleColor,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      description,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        height: 1.35,
+                        color: AppColors.secondaryText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              trailing ??
+                  Icon(
+                    Icons.chevron_right,
+                    size: 20,
+                    color: isDestructive
+                        ? const Color(0xFFDC2626)
+                        : AppColors.secondaryText,
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> confirmAndSignOut(
+  BuildContext context,
+  Future<void> Function() onSignOut,
+) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Sign out of BuildGuard AI?'),
+      content: const Text(
+        'Your current session token on this device will be revoked immediately.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text(
+            'Sign Out',
+            style: TextStyle(color: AppColors.error),
+          ),
+        ),
+      ],
+    ),
+  );
+  if (confirmed == true) {
+    await onSignOut();
+  }
+}

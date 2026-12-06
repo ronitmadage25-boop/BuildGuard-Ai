@@ -26,8 +26,10 @@ class BuildGuardApp extends StatefulWidget {
 }
 
 class _BuildGuardAppState extends State<BuildGuardApp> {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late final AuthController _authController;
   late final bool _ownsController;
+  bool _wasAuthenticated = false;
 
   @override
   void initState() {
@@ -39,10 +41,22 @@ class _BuildGuardAppState extends State<BuildGuardApp> {
       _authController = AuthController(storage: FlutterSecureSessionStorage())
         ..restoreSession();
     }
+    _wasAuthenticated = _authController.status == AuthStateStatus.authenticated;
+    _authController.addListener(_handleAuthTransition);
+  }
+
+  void _handleAuthTransition() {
+    final isAuthenticated =
+        _authController.status == AuthStateStatus.authenticated;
+    if (_wasAuthenticated && !isAuthenticated) {
+      _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    }
+    _wasAuthenticated = isAuthenticated;
   }
 
   @override
   void dispose() {
+    _authController.removeListener(_handleAuthTransition);
     if (_ownsController) {
       _authController.dispose();
     }
@@ -52,6 +66,7 @@ class _BuildGuardAppState extends State<BuildGuardApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'BuildGuard AI',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),

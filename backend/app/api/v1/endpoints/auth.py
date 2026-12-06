@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import secrets
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -23,6 +23,7 @@ from app.modules.identity.models import RefreshToken, User
 from app.modules.identity.schemas import (
     ActivateAccountRequest,
     ActivationResponse,
+    ActivationTokenValidateResponse,
     AuthenticatedUserResponse,
     ChangePasswordRequest,
     LoginRequest,
@@ -270,6 +271,15 @@ def change_password(
     if request.cookies.get(REFRESH_COOKIE_NAME):
         _clear_web_auth_cookies(response, settings=settings)
     return MessageResponse(message="Password changed successfully. Please log in again.")
+
+
+@router.get("/activate/validate", response_model=ActivationTokenValidateResponse)
+def validate_activation_token(
+    token: str = Query(..., min_length=16, max_length=512),
+    db: Session = Depends(get_db),
+) -> ActivationTokenValidateResponse:
+    """Inspect whether an activation token is currently valid without consuming it."""
+    return service.validate_activation_token(db, raw_token=token)
 
 
 @router.post("/activate", response_model=ActivationResponse)
