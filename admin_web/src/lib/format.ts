@@ -1,0 +1,206 @@
+import type {
+  ApprovalStatus,
+  AvailabilityStatus,
+  BookingStatus,
+  ConstructionStatus,
+  LeadPriority,
+  LeadStatus,
+  MilestoneStatus,
+  ProjectStatus,
+} from '../types/api'
+
+export type BadgeTone = 'success' | 'warning' | 'error' | 'primary' | 'navy' | 'neutral'
+
+export function toNumber(value: string | number | null | undefined): number {
+  if (value === null || value === undefined || value === '') return 0
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+export function formatINR(
+  value: string | number | null | undefined,
+  options?: { decimals?: number },
+): string {
+  const num = toNumber(value)
+  const decimals = options?.decimals ?? (Number.isInteger(num) ? 0 : 2)
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(num)
+}
+
+export function formatINRCompact(value: string | number | null | undefined): string {
+  const num = toNumber(value)
+  const abs = Math.abs(num)
+  const sign = num < 0 ? '-' : ''
+  if (abs >= 10000000) {
+    return `${sign}₹${(abs / 10000000).toFixed(2)} Cr`
+  }
+  if (abs >= 100000) {
+    return `${sign}₹${(abs / 100000).toFixed(2)} Lakh`
+  }
+  return formatINR(num)
+}
+
+export function formatDate(value: string | null | undefined): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date)
+}
+
+export function formatDateTime(value: string | null | undefined): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
+}
+
+export function formatReservationCountdown(
+  expiresAt: string,
+  nowMs?: number,
+): {
+  label: string
+  isExpired: boolean
+  isUrgent: boolean
+} {
+  const diffMs = new Date(expiresAt).getTime() - (nowMs ?? Date.now())
+  if (Number.isNaN(diffMs)) {
+    return { label: 'Invalid expiry', isExpired: false, isUrgent: false }
+  }
+  if (diffMs <= 0) {
+    return { label: 'Expired', isExpired: true, isUrgent: true }
+  }
+  const totalMinutes = Math.floor(diffMs / 60000)
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24)
+    const remHours = hours % 24
+    return {
+      label: `${days}d ${remHours}h remaining`,
+      isExpired: false,
+      isUrgent: false,
+    }
+  }
+  return {
+    label: `${hours}h ${minutes}m remaining`,
+    isExpired: false,
+    isUrgent: hours < 6,
+  }
+}
+
+export function formatStatusLabel(status: string): string {
+  return status
+    .toLowerCase()
+    .split('_')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+}
+
+export const PROJECT_STATUS_META: Record<ProjectStatus, { label: string; tone: BadgeTone }> = {
+  PLANNED: { label: 'Planned', tone: 'neutral' },
+  UNDER_CONSTRUCTION: { label: 'Under Construction', tone: 'primary' },
+  COMPLETED: { label: 'Completed', tone: 'success' },
+  ON_HOLD: { label: 'On Hold', tone: 'warning' },
+}
+
+export const AVAILABILITY_STATUS_META: Record<
+  AvailabilityStatus,
+  { label: string; tone: BadgeTone; tileClass: string }
+> = {
+  AVAILABLE: {
+    label: 'Available',
+    tone: 'success',
+    tileClass: 'border-emerald-200 bg-emerald-50/70 text-emerald-900 hover:border-emerald-400',
+  },
+  ON_HOLD: {
+    label: 'On Hold',
+    tone: 'warning',
+    tileClass: 'border-amber-200 bg-amber-50/70 text-amber-900 hover:border-amber-400',
+  },
+  RESERVED: {
+    label: 'Reserved',
+    tone: 'primary',
+    tileClass: 'border-blue-200 bg-blue-50/70 text-blue-900 hover:border-blue-400',
+  },
+  BOOKED: {
+    label: 'Booked',
+    tone: 'navy',
+    tileClass: 'border-slate-700 bg-[#0F172A] text-white hover:border-slate-500',
+  },
+  SOLD: {
+    label: 'Sold',
+    tone: 'neutral',
+    tileClass: 'border-slate-300 bg-slate-100 text-[#0F172A] hover:border-slate-400',
+  },
+}
+
+export const CONSTRUCTION_STATUS_META: Record<
+  ConstructionStatus,
+  { label: string; tone: BadgeTone }
+> = {
+  PLANNED: { label: 'Planned', tone: 'neutral' },
+  IN_PROGRESS: { label: 'In Progress', tone: 'primary' },
+  FINISHING: { label: 'Finishing', tone: 'warning' },
+  READY_FOR_POSSESSION: { label: 'Ready for Possession', tone: 'success' },
+}
+
+export const LEAD_STATUS_ORDER: LeadStatus[] = [
+  'NEW',
+  'CONTACTED',
+  'SITE_VISIT',
+  'NEGOTIATION',
+  'BOOKING_REQUESTED',
+  'CONVERTED',
+  'LOST',
+]
+
+export const LEAD_STATUS_META: Record<LeadStatus, { label: string; tone: BadgeTone; color: string }> = {
+  NEW: { label: 'New', tone: 'primary', color: '#2563EB' },
+  CONTACTED: { label: 'Contacted', tone: 'neutral', color: '#64748B' },
+  SITE_VISIT: { label: 'Site Visit', tone: 'warning', color: '#F59E0B' },
+  NEGOTIATION: { label: 'Negotiation', tone: 'warning', color: '#D97706' },
+  BOOKING_REQUESTED: { label: 'Booking Requested', tone: 'primary', color: '#1D4ED8' },
+  CONVERTED: { label: 'Converted', tone: 'success', color: '#10B981' },
+  LOST: { label: 'Lost', tone: 'error', color: '#EF4444' },
+}
+
+export const LEAD_PRIORITY_META: Record<LeadPriority, { label: string; tone: BadgeTone }> = {
+  HIGH: { label: 'High Priority', tone: 'error' },
+  MEDIUM: { label: 'Medium', tone: 'warning' },
+  LOW: { label: 'Low', tone: 'neutral' },
+}
+
+export const BOOKING_STATUS_META: Record<BookingStatus, { label: string; tone: BadgeTone }> = {
+  PENDING_APPROVAL: { label: 'Pending Approval', tone: 'warning' },
+  APPROVED: { label: 'Approved', tone: 'success' },
+  REJECTED: { label: 'Rejected', tone: 'error' },
+  CANCELLED: { label: 'Cancelled', tone: 'neutral' },
+  EXPIRED: { label: 'Expired', tone: 'neutral' },
+}
+
+export const APPROVAL_STATUS_META: Record<ApprovalStatus, { label: string; tone: BadgeTone }> = {
+  PENDING_APPROVAL: { label: 'Pending Review', tone: 'warning' },
+  APPROVED: { label: 'Approved', tone: 'success' },
+  REJECTED: { label: 'Rejected', tone: 'error' },
+}
+
+export const MILESTONE_STATUS_META: Record<MilestoneStatus, { label: string; tone: BadgeTone }> = {
+  NOT_STARTED: { label: 'Not Started', tone: 'neutral' },
+  IN_PROGRESS: { label: 'In Progress', tone: 'primary' },
+  COMPLETED: { label: 'Completed', tone: 'success' },
+  DELAYED: { label: 'Delayed', tone: 'error' },
+}

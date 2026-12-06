@@ -1,11 +1,48 @@
 import type {
+  AdminDashboardSummary,
+  ApprovalStatus,
+  AuditLogItem,
   AuthenticatedUser,
+  AvailabilityStatus,
+  BookingCreatePayload,
+  BookingItem,
+  BookingStatus,
+  ConstructionMediaItem,
+  ConstructionStatus,
+  ConstructionUpdateCreatePayload,
+  ConstructionUpdateItem,
+  CustomerCreatePayload,
+  CustomerItem,
+  CustomerUpdatePayload,
   EmployeeCreatePayload,
   EmployeeCreateResponse,
   EmployeeItem,
+  FloorItem,
   HealthResponse,
+  LeadActivityItem,
+  LeadCreatePayload,
+  LeadDetailItem,
+  LeadItem,
+  LeadPriority,
+  LeadStatus,
+  MilestoneCreatePayload,
+  MilestoneItem,
+  MilestoneStatus,
+  PaginatedResponse,
+  ProjectAssignmentItem,
+  ProjectCreatePayload,
+  ProjectItem,
+  ProjectStatus,
+  ProjectUpdatePayload,
+  PropertyPriceHistoryItem,
+  PropertyPriceUpdatePayload,
+  PropertyUnitCreatePayload,
+  PropertyUnitItem,
+  PropertyUnitUpdatePayload,
   ReadinessResponse,
+  SalespersonStatsSummary,
   TokenResponse,
+  WingItem,
 } from '../types/api'
 
 function resolveApiBaseUrl(): string {
@@ -300,6 +337,632 @@ export const systemApi = {
     }).then(async (res) => {
       if (!res.ok) throw new ApiError(res.status, 'Database unavailable')
       return (await res.json()) as ReadinessResponse
+    })
+  },
+}
+
+function buildQuery(params: Record<string, string | number | boolean | undefined | null>): string {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') {
+      query.set(key, String(value))
+    }
+  }
+  const serialized = query.toString()
+  return serialized ? `?${serialized}` : ''
+}
+
+async function fetchAuthorizedBlobUrl(
+  path: string,
+  retryOnUnauthorized = true,
+): Promise<string> {
+  const headers: Record<string, string> = {}
+  if (inMemoryAccessToken) {
+    headers.Authorization = `Bearer ${inMemoryAccessToken}`
+  }
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'GET',
+    credentials: 'include',
+    headers,
+  })
+  if (response.status === 401 && retryOnUnauthorized) {
+    const refreshed = await refreshWebSession()
+    if (refreshed) {
+      return fetchAuthorizedBlobUrl(path, false)
+    }
+    inMemoryAccessToken = null
+    sessionExpiredHandler?.('Your session has expired. Please sign in again.')
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, await parseErrorMessage(response))
+  }
+  const blob = await response.blob()
+  return URL.createObjectURL(blob)
+}
+
+function uploadMultipartWithProgress<T>(
+  path: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+  retryOnUnauthorized = true,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `${API_BASE_URL}${path}`)
+    xhr.withCredentials = true
+    if (inMemoryAccessToken) {
+      xhr.setRequestHeader('Authorization', `Bearer ${inMemoryAccessToken}`)
+    }
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.round((event.loaded / event.total) * 100))
+      }
+    }
+    xhr.onload = async () => {
+      if (xhr.status === 401 && retryOnUnauthorized) {
+        try {
+          const refreshed = await refreshWebSession()
+          if (refreshed) {
+            const retried = await uploadMultipartWithProgress<T>(
+              path,
+              file,
+              onProgress,
+              false,
+            )
+            resolve(retried)
+            return
+          }
+        } catch (err) {
+          reject(err)
+          return
+        }
+        inMemoryAccessToken = null
+        sessionExpiredHandler?.('Your session has expired. Please sign in again.')
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as T)
+        } catch {
+          reject(new ApiError(500, 'Invalid JSON response from media upload.'))
+        }
+        return
+      }
+
+      let message = `Upload failed (${xhr.status})`
+      try {
+        const parsed = JSON.parse(xhr.responseText) as { detail?: unknown }
+        if (typeof parsed.detail === 'string') {
+          message = parsed.detail
+        }
+      } catch {
+        // Use fallback message
+      }
+      reject(new ApiError(xhr.status, message))
+    }
+    xhr.onerror = () => reject(new ApiError(503, 'Network error during photo upload.'))
+    const formData = new FormData()
+    formData.append('file', file)
+    xhr.send(formData)
+  })
+}
+
+export const projectsApi = {
+  list(params?: {
+    include_archived?: boolean
+    assigned_only?: boolean
+    status?: ProjectStatus
+    project_type?: string
+    city?: string
+    search?: string
+    page?: number
+    page_size?: number
+  }): Promise<PaginatedResponse<ProjectItem>> {
+    const qs = buildQuery({
+      include_archived: params?.include_archived,
+      assigned_only: params?.assigned_only,
+      status: params?.status,
+      project_type: params?.project_type,
+      city: params?.city,
+      search: params?.search,
+      page: params?.page ?? 1,
+      page_size: params?.page_size ?? 20,
+    })
+    return apiRequest<PaginatedResponse<ProjectItem>>(`/api/v1/projects${qs}`, {
+      method: 'GET',
+    })
+  },
+
+  get(projectId: string): Promise<ProjectItem> {
+    return apiRequest<ProjectItem>(`/api/v1/projects/${projectId}`, { method: 'GET' })
+  },
+
+  create(payload: ProjectCreatePayload): Promise<ProjectItem> {
+    return apiRequest<ProjectItem>('/api/v1/projects', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  update(projectId: string, payload: ProjectUpdatePayload): Promise<ProjectItem> {
+    return apiRequest<ProjectItem>(`/api/v1/projects/${projectId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  archive(projectId: string): Promise<ProjectItem> {
+    return apiRequest<ProjectItem>(`/api/v1/projects/${projectId}/archive`, {
+      method: 'POST',
+    })
+  },
+
+  listWings(projectId: string): Promise<WingItem[]> {
+    return apiRequest<WingItem[]>(`/api/v1/projects/${projectId}/wings`, {
+      method: 'GET',
+    })
+  },
+
+  createWing(
+    projectId: string,
+    payload: {
+      name: string
+      code: string
+      total_floors: number
+      construction_progress_percent?: number
+    },
+  ): Promise<WingItem> {
+    return apiRequest<WingItem>(`/api/v1/projects/${projectId}/wings`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  listFloors(projectId: string, wingId: string): Promise<FloorItem[]> {
+    return apiRequest<FloorItem[]>(
+      `/api/v1/projects/${projectId}/wings/${wingId}/floors`,
+      { method: 'GET' },
+    )
+  },
+
+  createFloor(
+    projectId: string,
+    wingId: string,
+    payload: { floor_number: number; label: string },
+  ): Promise<FloorItem> {
+    return apiRequest<FloorItem>(
+      `/api/v1/projects/${projectId}/wings/${wingId}/floors`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    )
+  },
+
+  listAssignments(projectId: string): Promise<ProjectAssignmentItem[]> {
+    return apiRequest<ProjectAssignmentItem[]>(
+      `/api/v1/projects/${projectId}/assignments`,
+      { method: 'GET' },
+    )
+  },
+
+  assignSalesperson(projectId: string, userId: string): Promise<ProjectAssignmentItem> {
+    return apiRequest<ProjectAssignmentItem>(
+      `/api/v1/projects/${projectId}/assignments`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ user_id: userId }),
+      },
+    )
+  },
+
+  removeAssignment(projectId: string, userId: string): Promise<void> {
+    return apiRequest<void>(
+      `/api/v1/projects/${projectId}/assignments/${userId}`,
+      { method: 'DELETE' },
+    )
+  },
+}
+
+export const propertiesApi = {
+  list(params?: {
+    project_id?: string
+    wing_id?: string
+    floor_id?: string
+    property_type?: string
+    availability_status?: AvailabilityStatus
+    construction_status?: ConstructionStatus
+    min_price?: number
+    max_price?: number
+    search?: string
+    sort_by?: 'newest' | 'price_asc' | 'price_desc' | 'unit_asc'
+    page?: number
+    page_size?: number
+  }): Promise<PaginatedResponse<PropertyUnitItem>> {
+    const qs = buildQuery({
+      project_id: params?.project_id,
+      wing_id: params?.wing_id,
+      floor_id: params?.floor_id,
+      property_type: params?.property_type,
+      availability_status: params?.availability_status,
+      construction_status: params?.construction_status,
+      min_price: params?.min_price,
+      max_price: params?.max_price,
+      search: params?.search,
+      sort_by: params?.sort_by,
+      page: params?.page ?? 1,
+      page_size: params?.page_size ?? 50,
+    })
+    return apiRequest<PaginatedResponse<PropertyUnitItem>>(`/api/v1/properties${qs}`, {
+      method: 'GET',
+    })
+  },
+
+  get(unitId: string): Promise<PropertyUnitItem> {
+    return apiRequest<PropertyUnitItem>(`/api/v1/properties/${unitId}`, {
+      method: 'GET',
+    })
+  },
+
+  create(payload: PropertyUnitCreatePayload): Promise<PropertyUnitItem> {
+    return apiRequest<PropertyUnitItem>('/api/v1/properties', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  update(unitId: string, payload: PropertyUnitUpdatePayload): Promise<PropertyUnitItem> {
+    return apiRequest<PropertyUnitItem>(`/api/v1/properties/${unitId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  updatePrice(
+    unitId: string,
+    payload: PropertyPriceUpdatePayload,
+  ): Promise<PropertyUnitItem> {
+    return apiRequest<PropertyUnitItem>(`/api/v1/properties/${unitId}/price`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  priceHistory(unitId: string): Promise<PropertyPriceHistoryItem[]> {
+    return apiRequest<PropertyPriceHistoryItem[]>(
+      `/api/v1/properties/${unitId}/price-history`,
+      { method: 'GET' },
+    )
+  },
+
+  markSold(unitId: string): Promise<PropertyUnitItem> {
+    return apiRequest<PropertyUnitItem>(`/api/v1/properties/${unitId}/mark-sold`, {
+      method: 'PATCH',
+    })
+  },
+}
+
+export const customersApi = {
+  list(params?: {
+    source?: string
+    search?: string
+    page?: number
+    page_size?: number
+  }): Promise<PaginatedResponse<CustomerItem>> {
+    const qs = buildQuery({
+      source: params?.source,
+      search: params?.search,
+      page: params?.page ?? 1,
+      page_size: params?.page_size ?? 25,
+    })
+    return apiRequest<PaginatedResponse<CustomerItem>>(`/api/v1/customers${qs}`, {
+      method: 'GET',
+    })
+  },
+
+  get(customerId: string): Promise<CustomerItem> {
+    return apiRequest<CustomerItem>(`/api/v1/customers/${customerId}`, {
+      method: 'GET',
+    })
+  },
+
+  create(payload: CustomerCreatePayload): Promise<CustomerItem> {
+    return apiRequest<CustomerItem>('/api/v1/customers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  update(
+    customerId: string,
+    payload: CustomerUpdatePayload,
+  ): Promise<CustomerItem> {
+    return apiRequest<CustomerItem>(`/api/v1/customers/${customerId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+}
+
+export const leadsApi = {
+  list(params?: {
+    status?: LeadStatus
+    priority?: LeadPriority
+    assigned_to_user_id?: string
+    project_id?: string
+    follow_up_before?: string
+    follow_up_after?: string
+    search?: string
+    sort_by?: 'newest' | 'follow_up_asc' | 'priority_desc'
+    page?: number
+    page_size?: number
+  }): Promise<PaginatedResponse<LeadItem>> {
+    const qs = buildQuery({
+      status: params?.status,
+      priority: params?.priority,
+      assigned_to_user_id: params?.assigned_to_user_id,
+      project_id: params?.project_id,
+      follow_up_before: params?.follow_up_before,
+      follow_up_after: params?.follow_up_after,
+      search: params?.search,
+      sort_by: params?.sort_by,
+      page: params?.page ?? 1,
+      page_size: params?.page_size ?? 50,
+    })
+    return apiRequest<PaginatedResponse<LeadItem>>(`/api/v1/leads${qs}`, {
+      method: 'GET',
+    })
+  },
+
+  get(leadId: string): Promise<LeadDetailItem> {
+    return apiRequest<LeadDetailItem>(`/api/v1/leads/${leadId}`, {
+      method: 'GET',
+    })
+  },
+
+  create(payload: LeadCreatePayload): Promise<LeadItem> {
+    return apiRequest<LeadItem>('/api/v1/leads', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  assign(
+    leadId: string,
+    payload: { assigned_to_user_id: string; note?: string | null },
+  ): Promise<LeadItem> {
+    return apiRequest<LeadItem>(`/api/v1/leads/${leadId}/assign`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  update(
+    leadId: string,
+    payload: {
+      status?: LeadStatus
+      priority?: LeadPriority
+      next_follow_up_at?: string | null
+      notes?: string | null
+    },
+  ): Promise<LeadItem> {
+    return apiRequest<LeadItem>(`/api/v1/leads/${leadId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  addActivity(
+    leadId: string,
+    payload: {
+      activity_type: 'NOTE_ADDED' | 'FOLLOW_UP_SCHEDULED' | 'FOLLOW_UP_COMPLETED'
+      note: string
+      follow_up_at?: string | null
+    },
+  ): Promise<LeadActivityItem> {
+    return apiRequest<LeadActivityItem>(`/api/v1/leads/${leadId}/activities`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+}
+
+export const constructionApi = {
+  listMilestones(projectId: string, wingId?: string): Promise<MilestoneItem[]> {
+    const qs = buildQuery({ project_id: projectId, wing_id: wingId })
+    return apiRequest<MilestoneItem[]>(`/api/v1/construction/milestones${qs}`, {
+      method: 'GET',
+    })
+  },
+
+  createMilestone(payload: MilestoneCreatePayload): Promise<MilestoneItem> {
+    return apiRequest<MilestoneItem>('/api/v1/construction/milestones', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  updateMilestone(
+    milestoneId: string,
+    payload: {
+      name?: string
+      description?: string | null
+      target_date?: string | null
+      completion_percent?: number
+      status?: MilestoneStatus
+      sort_order?: number
+    },
+  ): Promise<MilestoneItem> {
+    return apiRequest<MilestoneItem>(
+      `/api/v1/construction/milestones/${milestoneId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    )
+  },
+
+  listUpdates(params?: {
+    project_id?: string
+    wing_id?: string
+    approval_status?: ApprovalStatus
+  }): Promise<ConstructionUpdateItem[]> {
+    const qs = buildQuery({
+      project_id: params?.project_id,
+      wing_id: params?.wing_id,
+      approval_status: params?.approval_status,
+    })
+    return apiRequest<ConstructionUpdateItem[]>(
+      `/api/v1/construction/updates${qs}`,
+      { method: 'GET' },
+    )
+  },
+
+  createUpdate(
+    payload: ConstructionUpdateCreatePayload,
+  ): Promise<ConstructionUpdateItem> {
+    return apiRequest<ConstructionUpdateItem>('/api/v1/construction/updates', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  approveUpdate(
+    updateId: string,
+    payload: { publish: boolean; review_notes?: string | null },
+  ): Promise<ConstructionUpdateItem> {
+    return apiRequest<ConstructionUpdateItem>(
+      `/api/v1/construction/updates/${updateId}/approve`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    )
+  },
+
+  rejectUpdate(
+    updateId: string,
+    payload: { publish?: boolean; review_notes?: string | null },
+  ): Promise<ConstructionUpdateItem> {
+    return apiRequest<ConstructionUpdateItem>(
+      `/api/v1/construction/updates/${updateId}/reject`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ publish: false, review_notes: payload.review_notes }),
+      },
+    )
+  },
+
+  uploadMedia(
+    updateId: string,
+    file: File,
+    onProgress?: (percent: number) => void,
+  ): Promise<ConstructionMediaItem> {
+    return uploadMultipartWithProgress<ConstructionMediaItem>(
+      `/api/v1/construction/updates/${updateId}/media`,
+      file,
+      onProgress,
+    )
+  },
+
+  fetchMediaObjectUrl(mediaId: string): Promise<string> {
+    return fetchAuthorizedBlobUrl(`/api/v1/construction/media/${mediaId}/download`)
+  },
+}
+
+export const bookingsApi = {
+  list(params?: {
+    status?: BookingStatus
+    property_unit_id?: string
+    page?: number
+    page_size?: number
+  }): Promise<PaginatedResponse<BookingItem>> {
+    const qs = buildQuery({
+      status: params?.status,
+      property_unit_id: params?.property_unit_id,
+      page: params?.page ?? 1,
+      page_size: params?.page_size ?? 25,
+    })
+    return apiRequest<PaginatedResponse<BookingItem>>(`/api/v1/bookings${qs}`, {
+      method: 'GET',
+    })
+  },
+
+  get(bookingId: string): Promise<BookingItem> {
+    return apiRequest<BookingItem>(`/api/v1/bookings/${bookingId}`, {
+      method: 'GET',
+    })
+  },
+
+  create(payload: BookingCreatePayload): Promise<BookingItem> {
+    return apiRequest<BookingItem>('/api/v1/bookings', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  approve(
+    bookingId: string,
+    payload: { authorize_price_exception: boolean; review_remarks?: string | null },
+  ): Promise<BookingItem> {
+    return apiRequest<BookingItem>(`/api/v1/bookings/${bookingId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  reject(bookingId: string, reviewRemarks: string): Promise<BookingItem> {
+    return apiRequest<BookingItem>(`/api/v1/bookings/${bookingId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ review_remarks: reviewRemarks }),
+    })
+  },
+
+  cancel(bookingId: string, reason?: string | null): Promise<BookingItem> {
+    return apiRequest<BookingItem>(`/api/v1/bookings/${bookingId}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason || null }),
+    })
+  },
+
+  expireStale(): Promise<{ expired_count: number; expired_booking_ids: string[] }> {
+    return apiRequest<{ expired_count: number; expired_booking_ids: string[] }>(
+      '/api/v1/bookings/expire-stale',
+      { method: 'POST' },
+    )
+  },
+}
+
+export const dashboardApi = {
+  summary(): Promise<AdminDashboardSummary> {
+    return apiRequest<AdminDashboardSummary>('/api/v1/dashboard/summary', {
+      method: 'GET',
+    })
+  },
+
+  salesperson(salespersonId?: string): Promise<SalespersonStatsSummary> {
+    const qs = buildQuery({ salesperson_id: salespersonId })
+    return apiRequest<SalespersonStatsSummary>(`/api/v1/dashboard/salesperson${qs}`, {
+      method: 'GET',
+    })
+  },
+}
+
+export const auditLogsApi = {
+  list(params?: {
+    resource_type?: string
+    action?: string
+    page?: number
+    page_size?: number
+  }): Promise<PaginatedResponse<AuditLogItem>> {
+    const qs = buildQuery({
+      resource_type: params?.resource_type,
+      action: params?.action,
+      page: params?.page ?? 1,
+      page_size: params?.page_size ?? 15,
+    })
+    return apiRequest<PaginatedResponse<AuditLogItem>>(`/api/v1/audit-logs${qs}`, {
+      method: 'GET',
     })
   },
 }

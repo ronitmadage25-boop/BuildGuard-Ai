@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.api.v1.endpoints.audit_logs import router as audit_logs_router
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.bookings import router as bookings_router
 from app.api.v1.endpoints.construction import router as construction_router
@@ -22,3 +23,4 @@ api_v1_router.include_router(leads_router)
 api_v1_router.include_router(construction_router)
 api_v1_router.include_router(bookings_router)
 api_v1_router.include_router(dashboard_router)
+api_v1_router.include_router(audit_logs_router)

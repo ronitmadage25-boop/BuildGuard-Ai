@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import '../config/app_config.dart';
 import '../models/auth_models.dart';
+import '../models/crm_models.dart';
 import '../storage/secure_session_storage.dart';
 
 class ApiException implements Exception {
@@ -150,6 +153,742 @@ class ApiClient {
     return EmployeeItem.fromJson(data as Map<String, dynamic>);
   }
 
+  // Phase 4: Dashboard & Analytics
+  Future<AdminDashboardSummary> getAdminDashboardSummary() async {
+    final data = await _authorizedRequest('GET', '/api/v1/dashboard/summary');
+    return AdminDashboardSummary.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<SalespersonStatsSummary> getSalespersonDashboardStats({
+    String? salespersonId,
+  }) async {
+    final path = _withQuery('/api/v1/dashboard/salesperson', {
+      'salesperson_id': salespersonId,
+    });
+    final data = await _authorizedRequest('GET', path);
+    return SalespersonStatsSummary.fromJson(data as Map<String, dynamic>);
+  }
+
+  // Phase 4: Projects, Wings, Floors
+  Future<PaginatedList<ProjectItem>> listProjects({
+    bool includeArchived = false,
+    bool assignedOnly = false,
+    String? status,
+    String? search,
+    int page = 1,
+    int pageSize = 50,
+  }) async {
+    final path = _withQuery('/api/v1/projects', {
+      'include_archived': includeArchived ? 'true' : null,
+      'assigned_only': assignedOnly ? 'true' : null,
+      'status': status,
+      'search': search,
+      'page': '$page',
+      'page_size': '$pageSize',
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    final rawItems = data['items'] as List<dynamic>? ?? const [];
+    return PaginatedList(
+      items: rawItems
+          .map((e) => ProjectItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      total: (data['total'] as num?)?.toInt() ?? 0,
+      page: (data['page'] as num?)?.toInt() ?? page,
+      pageSize: (data['page_size'] as num?)?.toInt() ?? pageSize,
+    );
+  }
+
+  Future<ProjectItem> createProject({
+    required String name,
+    required String code,
+    required String address,
+    required String city,
+    required String state,
+    required String pinCode,
+    String? reraNumber,
+    String projectType = 'RESIDENTIAL',
+    String status = 'UNDER_CONSTRUCTION',
+    bool isPublished = true,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/projects',
+      body: {
+        'name': name.trim(),
+        'code': code.trim().toUpperCase(),
+        'address': address.trim(),
+        'city': city.trim(),
+        'state': state.trim(),
+        'pin_code': pinCode.trim(),
+        'rera_number':
+            (reraNumber?.trim().isNotEmpty ?? false) ? reraNumber!.trim() : null,
+        'project_type': projectType,
+        'status': status,
+        'is_published': isPublished,
+      },
+    );
+    return ProjectItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<List<WingItem>> listWings(String projectId) async {
+    final data = await _authorizedRequest(
+      'GET',
+      '/api/v1/projects/$projectId/wings',
+    );
+    return (data as List<dynamic>)
+        .map((e) => WingItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<WingItem> createWing({
+    required String projectId,
+    required String name,
+    required String code,
+    int totalFloors = 10,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/projects/$projectId/wings',
+      body: {
+        'name': name.trim(),
+        'code': code.trim().toUpperCase(),
+        'total_floors': totalFloors,
+      },
+    );
+    return WingItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<List<FloorItem>> listFloors(String projectId, String wingId) async {
+    final data = await _authorizedRequest(
+      'GET',
+      '/api/v1/projects/$projectId/wings/$wingId/floors',
+    );
+    return (data as List<dynamic>)
+        .map((e) => FloorItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<FloorItem> createFloor({
+    required String projectId,
+    required String wingId,
+    required int floorNumber,
+    required String label,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/projects/$projectId/wings/$wingId/floors',
+      body: {
+        'floor_number': floorNumber,
+        'label': label.trim(),
+      },
+    );
+    return FloorItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<void> assignSalespersonToProject({
+    required String projectId,
+    required String userId,
+  }) async {
+    await _authorizedRequest(
+      'POST',
+      '/api/v1/projects/$projectId/assignments',
+      body: {'user_id': userId},
+    );
+  }
+
+  // Phase 4: Property Inventory & Approved Pricing
+  Future<PaginatedList<PropertyUnitItem>> listProperties({
+    String? projectId,
+    String? wingId,
+    String? availabilityStatus,
+    String? search,
+    String sortBy = 'unit_asc',
+    int page = 1,
+    int pageSize = 50,
+  }) async {
+    final path = _withQuery('/api/v1/properties', {
+      'project_id': projectId,
+      'wing_id': wingId,
+      'availability_status': availabilityStatus,
+      'search': search,
+      'sort_by': sortBy,
+      'page': '$page',
+      'page_size': '$pageSize',
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    final rawItems = data['items'] as List<dynamic>? ?? const [];
+    return PaginatedList(
+      items: rawItems
+          .map((e) => PropertyUnitItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      total: (data['total'] as num?)?.toInt() ?? 0,
+      page: (data['page'] as num?)?.toInt() ?? page,
+      pageSize: (data['page_size'] as num?)?.toInt() ?? pageSize,
+    );
+  }
+
+  Future<PropertyUnitItem> createProperty({
+    required String projectId,
+    required String wingId,
+    required String floorId,
+    required String unitNumber,
+    required String propertyType,
+    required double carpetAreaSqft,
+    required double approvedBasePrice,
+    double additionalCharges = 0,
+    double applicableTaxes = 0,
+    String? facing,
+    String priceReason = 'Initial builder-approved rate',
+    bool isPublished = true,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/properties',
+      body: {
+        'project_id': projectId,
+        'wing_id': wingId,
+        'floor_id': floorId,
+        'unit_number': unitNumber.trim(),
+        'property_type': propertyType,
+        'carpet_area_sqft': carpetAreaSqft,
+        'facing': (facing?.trim().isNotEmpty ?? false) ? facing!.trim() : null,
+        'approved_base_price': approvedBasePrice,
+        'additional_charges': additionalCharges,
+        'applicable_taxes': applicableTaxes,
+        'construction_status': 'IN_PROGRESS',
+        'is_published': isPublished,
+        'price_reason': priceReason.trim(),
+      },
+    );
+    return PropertyUnitItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<PropertyUnitItem> updatePropertyPrice({
+    required String unitId,
+    required double approvedBasePrice,
+    required double additionalCharges,
+    required double applicableTaxes,
+    required String reason,
+  }) async {
+    final data = await _authorizedRequest(
+      'PATCH',
+      '/api/v1/properties/$unitId/price',
+      body: {
+        'approved_base_price': approvedBasePrice,
+        'additional_charges': additionalCharges,
+        'applicable_taxes': applicableTaxes,
+        'reason': reason.trim(),
+      },
+    );
+    return PropertyUnitItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<List<PropertyPriceHistoryItem>> listPriceHistory(String unitId) async {
+    final data = await _authorizedRequest(
+      'GET',
+      '/api/v1/properties/$unitId/price-history',
+    );
+    return (data as List<dynamic>)
+        .map((e) => PropertyPriceHistoryItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<PropertyUnitItem> markPropertySold(String unitId) async {
+    final data = await _authorizedRequest(
+      'PATCH',
+      '/api/v1/properties/$unitId/mark-sold',
+    );
+    return PropertyUnitItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  // Phase 4: Customers & Leads
+  Future<PaginatedList<CustomerItem>> listCustomers({
+    String? search,
+    int page = 1,
+    int pageSize = 50,
+  }) async {
+    final path = _withQuery('/api/v1/customers', {
+      'search': search,
+      'page': '$page',
+      'page_size': '$pageSize',
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    final rawItems = data['items'] as List<dynamic>? ?? const [];
+    return PaginatedList(
+      items: rawItems
+          .map((e) => CustomerItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      total: (data['total'] as num?)?.toInt() ?? 0,
+      page: (data['page'] as num?)?.toInt() ?? page,
+      pageSize: (data['page_size'] as num?)?.toInt() ?? pageSize,
+    );
+  }
+
+  Future<CustomerItem> createCustomer({
+    required String fullName,
+    required String primaryPhone,
+    String? email,
+    double? budgetMin,
+    double? budgetMax,
+    String? preferredPropertyType,
+    String? requirements,
+    String source = 'WALK_IN',
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/customers',
+      body: {
+        'full_name': fullName.trim(),
+        'primary_phone': primaryPhone.trim(),
+        'email': (email?.trim().isNotEmpty ?? false) ? email!.trim() : null,
+        'budget_min': budgetMin,
+        'budget_max': budgetMax,
+        'preferred_property_type': preferredPropertyType,
+        'requirements': (requirements?.trim().isNotEmpty ?? false)
+            ? requirements!.trim()
+            : null,
+        'source': source,
+        'contact_consent': true,
+        'preferred_channel': 'PHONE',
+      },
+    );
+    return CustomerItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<PaginatedList<LeadItem>> listLeads({
+    String? status,
+    String? priority,
+    String? assignedToUserId,
+    String? followUpBefore,
+    String? followUpAfter,
+    String? search,
+    String sortBy = 'newest',
+    int page = 1,
+    int pageSize = 50,
+  }) async {
+    final path = _withQuery('/api/v1/leads', {
+      'status': status,
+      'priority': priority,
+      'assigned_to_user_id': assignedToUserId,
+      'follow_up_before': followUpBefore,
+      'follow_up_after': followUpAfter,
+      'search': search,
+      'sort_by': sortBy,
+      'page': '$page',
+      'page_size': '$pageSize',
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    final rawItems = data['items'] as List<dynamic>? ?? const [];
+    return PaginatedList(
+      items: rawItems
+          .map((e) => LeadItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      total: (data['total'] as num?)?.toInt() ?? 0,
+      page: (data['page'] as num?)?.toInt() ?? page,
+      pageSize: (data['page_size'] as num?)?.toInt() ?? pageSize,
+    );
+  }
+
+  Future<LeadDetailItem> getLeadDetail(String leadId) async {
+    final data = await _authorizedRequest('GET', '/api/v1/leads/$leadId');
+    return LeadDetailItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<LeadItem> createLead({
+    required String customerId,
+    String? interestedProjectId,
+    String? assignedToUserId,
+    String priority = 'MEDIUM',
+    String? nextFollowUpAt,
+    String? notes,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/leads',
+      body: {
+        'customer_id': customerId,
+        'interested_project_id': interestedProjectId,
+        'assigned_to_user_id': assignedToUserId,
+        'priority': priority,
+        'next_follow_up_at': nextFollowUpAt,
+        'notes': (notes?.trim().isNotEmpty ?? false) ? notes!.trim() : null,
+      },
+    );
+    return LeadItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<LeadItem> assignLead({
+    required String leadId,
+    required String assignedToUserId,
+    String? note,
+  }) async {
+    final data = await _authorizedRequest(
+      'PATCH',
+      '/api/v1/leads/$leadId/assign',
+      body: {
+        'assigned_to_user_id': assignedToUserId,
+        'note': (note?.trim().isNotEmpty ?? false) ? note!.trim() : null,
+      },
+    );
+    return LeadItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<LeadItem> updateLead({
+    required String leadId,
+    String? status,
+    String? priority,
+    String? nextFollowUpAt,
+    String? notes,
+  }) async {
+    final payload = <String, dynamic>{};
+    if (status != null) payload['status'] = status;
+    if (priority != null) payload['priority'] = priority;
+    if (nextFollowUpAt != null) payload['next_follow_up_at'] = nextFollowUpAt;
+    if (notes != null) payload['notes'] = notes;
+    final data = await _authorizedRequest(
+      'PATCH',
+      '/api/v1/leads/$leadId',
+      body: payload,
+    );
+    return LeadItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<LeadActivityItem> addLeadActivity({
+    required String leadId,
+    String activityType = 'NOTE_ADDED',
+    required String note,
+    String? followUpAt,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/leads/$leadId/activities',
+      body: {
+        'activity_type': activityType,
+        'note': note.trim(),
+        'follow_up_at': followUpAt,
+      },
+    );
+    return LeadActivityItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  // Phase 4: Construction & Protected Media
+  Future<List<MilestoneItem>> listMilestones(
+    String projectId, {
+    String? wingId,
+  }) async {
+    final path = _withQuery('/api/v1/construction/milestones', {
+      'project_id': projectId,
+      'wing_id': wingId,
+    });
+    final data = await _authorizedRequest('GET', path);
+    return (data as List<dynamic>)
+        .map((e) => MilestoneItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<MilestoneItem> createMilestone({
+    required String projectId,
+    String? wingId,
+    required String name,
+    String? targetDate,
+    double completionPercent = 0,
+    String status = 'IN_PROGRESS',
+    int sortOrder = 1,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/construction/milestones',
+      body: {
+        'project_id': projectId,
+        'wing_id': wingId,
+        'name': name.trim(),
+        'target_date': targetDate,
+        'completion_percent': completionPercent,
+        'status': status,
+        'sort_order': sortOrder,
+      },
+    );
+    return MilestoneItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<List<ConstructionUpdateItem>> listConstructionUpdates({
+    String? projectId,
+    String? approvalStatus,
+  }) async {
+    final path = _withQuery('/api/v1/construction/updates', {
+      'project_id': projectId,
+      'approval_status': approvalStatus,
+    });
+    final data = await _authorizedRequest('GET', path);
+    return (data as List<dynamic>)
+        .map((e) => ConstructionUpdateItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<ConstructionUpdateItem> createConstructionUpdate({
+    required String projectId,
+    String? wingId,
+    String? milestoneId,
+    required String title,
+    required String description,
+    required String updateDate,
+    required double progressPercent,
+    bool publishImmediately = false,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/construction/updates',
+      body: {
+        'project_id': projectId,
+        'wing_id': wingId,
+        'milestone_id': milestoneId,
+        'title': title.trim(),
+        'description': description.trim(),
+        'update_date': updateDate,
+        'progress_percent': progressPercent,
+        'publish_immediately': publishImmediately,
+      },
+    );
+    return ConstructionUpdateItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<ConstructionUpdateItem> reviewConstructionUpdate(
+    String updateId, {
+    required bool approve,
+    bool publish = true,
+    String? reviewNotes,
+  }) async {
+    final endpoint = approve
+        ? '/api/v1/construction/updates/$updateId/approve'
+        : '/api/v1/construction/updates/$updateId/reject';
+    final data = await _authorizedRequest(
+      'POST',
+      endpoint,
+      body: {
+        'publish': approve && publish,
+        'review_notes':
+            (reviewNotes?.trim().isNotEmpty ?? false) ? reviewNotes!.trim() : null,
+      },
+    );
+    return ConstructionUpdateItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<ConstructionMediaItem> uploadConstructionMedia({
+    required String updateId,
+    required String filename,
+    required Uint8List bytes,
+    bool allowRefreshRetry = true,
+  }) async {
+    final tokens = await storage.readTokens();
+    if (tokens == null) {
+      throw const ApiException(401, 'No active session.');
+    }
+
+    final mediaType = _sniffMediaType(bytes);
+    final uri = Uri.parse('$_baseUrl/api/v1/construction/updates/$updateId/media');
+    final request = http.MultipartRequest('POST', uri)
+      ..headers['Authorization'] = 'Bearer ${tokens.accessToken}'
+      ..files.add(
+        http.MultipartFile.fromBytes(
+          'file',
+          bytes,
+          filename: filename,
+          contentType: mediaType,
+        ),
+      );
+
+    try {
+      final streamed = await _httpClient
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      final response = await http.Response.fromStream(streamed);
+      if (response.statusCode == 401 && allowRefreshRetry) {
+        final refreshed = await refreshSessionTokens();
+        if (refreshed != null) {
+          return await uploadConstructionMedia(
+            updateId: updateId,
+            filename: filename,
+            bytes: bytes,
+            allowRefreshRetry: false,
+          );
+        }
+        throw const ApiException(
+          401,
+          'Your session expired. Please sign in again.',
+        );
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(response.statusCode, _extractErrorMessage(response));
+      }
+      return ConstructionMediaItem.fromJson(_decodeJsonMap(response));
+    } on TimeoutException {
+      throw const ApiException(408, 'Image upload timed out.');
+    } on SocketException {
+      throw const ApiException(503, 'Cannot reach BuildGuard AI server.');
+    }
+  }
+
+  Future<Uint8List> downloadMediaBytes(
+    String mediaId, {
+    bool allowRefreshRetry = true,
+  }) async {
+    final tokens = await storage.readTokens();
+    if (tokens == null) {
+      throw const ApiException(401, 'No active session.');
+    }
+    final uri = Uri.parse('$_baseUrl/api/v1/construction/media/$mediaId/download');
+    final response = await _httpClient
+        .get(
+          uri,
+          headers: {'Authorization': 'Bearer ${tokens.accessToken}'},
+        )
+        .timeout(const Duration(seconds: 20));
+
+    if (response.statusCode == 401 && allowRefreshRetry) {
+      final refreshed = await refreshSessionTokens();
+      if (refreshed != null) {
+        return downloadMediaBytes(mediaId, allowRefreshRetry: false);
+      }
+      throw const ApiException(401, 'Your session expired.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, 'Unable to load image.');
+    }
+    return response.bodyBytes;
+  }
+
+  // Phase 4: Bookings & Approvals
+  Future<PaginatedList<BookingItem>> listBookings({
+    String? status,
+    int page = 1,
+    int pageSize = 50,
+  }) async {
+    final path = _withQuery('/api/v1/bookings', {
+      'status': status,
+      'page': '$page',
+      'page_size': '$pageSize',
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    final rawItems = data['items'] as List<dynamic>? ?? const [];
+    return PaginatedList(
+      items: rawItems
+          .map((e) => BookingItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      total: (data['total'] as num?)?.toInt() ?? 0,
+      page: (data['page'] as num?)?.toInt() ?? page,
+      pageSize: (data['page_size'] as num?)?.toInt() ?? pageSize,
+    );
+  }
+
+  Future<BookingItem> createBooking({
+    required String customerId,
+    required String propertyUnitId,
+    String? leadId,
+    double? proposedPrice,
+    double? bookingAmount,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/bookings',
+      body: {
+        'customer_id': customerId,
+        'property_unit_id': propertyUnitId,
+        'lead_id': leadId,
+        'proposed_price': proposedPrice,
+        'booking_amount': bookingAmount,
+      },
+    );
+    return BookingItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<BookingItem> approveBooking(
+    String bookingId, {
+    required bool authorizePriceException,
+    String? reviewRemarks,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/bookings/$bookingId/approve',
+      body: {
+        'authorize_price_exception': authorizePriceException,
+        'review_remarks':
+            (reviewRemarks?.trim().isNotEmpty ?? false) ? reviewRemarks!.trim() : null,
+      },
+    );
+    return BookingItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<BookingItem> rejectBooking(
+    String bookingId, {
+    required String reviewRemarks,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/bookings/$bookingId/reject',
+      body: {'review_remarks': reviewRemarks.trim()},
+    );
+    return BookingItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<BookingItem> cancelBooking(
+    String bookingId, {
+    String? reason,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/bookings/$bookingId/cancel',
+      body: {'reason': (reason?.trim().isNotEmpty ?? false) ? reason!.trim() : null},
+    );
+    return BookingItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<int> expireStaleBookings() async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/bookings/expire-stale',
+    ) as Map<String, dynamic>;
+    return (data['expired_count'] as num?)?.toInt() ?? 0;
+  }
+
+  String _withQuery(String basePath, Map<String, String?> params) {
+    final cleaned = <String, String>{};
+    params.forEach((key, value) {
+      if (value != null && value.isNotEmpty) {
+        cleaned[key] = value;
+      }
+    });
+    if (cleaned.isEmpty) return basePath;
+    return Uri(path: basePath, queryParameters: cleaned).toString();
+  }
+
+  MediaType _sniffMediaType(Uint8List bytes) {
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return MediaType('image', 'jpeg');
+    }
+    if (bytes.length >= 4 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return MediaType('image', 'png');
+    }
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return MediaType('image', 'webp');
+    }
+    return MediaType('image', 'jpeg');
+  }
+
   Future<AuthTokens?> refreshSessionTokens() {
     final active = _refreshInFlight;
     if (active != null) return active;
@@ -271,6 +1010,10 @@ class ApiClient {
         case 'PATCH':
           response = await _httpClient
               .patch(uri, headers: requestHeaders, body: encodedBody)
+              .timeout(const Duration(seconds: 15));
+        case 'DELETE':
+          response = await _httpClient
+              .delete(uri, headers: requestHeaders, body: encodedBody)
               .timeout(const Duration(seconds: 15));
         default:
           throw ArgumentError('Unsupported HTTP method: $method');

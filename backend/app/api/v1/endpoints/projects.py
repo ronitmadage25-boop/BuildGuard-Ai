@@ -240,3 +240,24 @@ def list_assignments(
         db, admin_user=admin_user, project_id=project_id
     )
     return [ProjectAssignmentResponse.model_validate(row) for row in rows]
+
+
+@router.delete(
+    "/{project_id}/assignments/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_assignment(
+    project_id: uuid.UUID,
+    user_id: uuid.UUID,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> None:
+    service.remove_salesperson_from_project(
+        db,
+        admin_user=admin_user,
+        project_id=project_id,
+        target_user_id=user_id,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )

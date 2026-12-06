@@ -462,6 +462,54 @@ def list_project_assignments(
     )
 
 
+def remove_salesperson_from_project(
+    db: Session,
+    *,
+    admin_user: User,
+    project_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+    ip_address: str,
+    user_agent: str | None,
+) -> None:
+    """Remove a salesperson assignment from a company project with audit logging."""
+    project = repository.get_project_in_company(
+        db, company_id=admin_user.company_id, project_id=project_id
+    )
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found."
+        )
+
+    assignment = db.scalar(
+        select(ProjectAssignment).where(
+            ProjectAssignment.company_id == admin_user.company_id,
+            ProjectAssignment.project_id == project.id,
+            ProjectAssignment.user_id == target_user_id,
+        )
+    )
+    if assignment is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project assignment not found.",
+        )
+
+    assignment_id = str(assignment.id)
+    db.delete(assignment)
+    record_audit_log(
+        db,
+        company_id=admin_user.company_id,
+        actor_user_id=admin_user.id,
+        actor_role=admin_user.role.name,
+        action="PROJECT_SALESPERSON_UNASSIGNED",
+        resource_type="project_assignment",
+        resource_id=assignment_id,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        details={"project_id": str(project.id), "user_id": str(target_user_id)},
+    )
+    db.commit()
+
+
 def _compute_total_price(
     base: Decimal, charges: Decimal, taxes: Decimal
 ) -> Decimal:

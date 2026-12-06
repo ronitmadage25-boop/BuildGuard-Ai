@@ -58,6 +58,45 @@ Map<String, dynamic> _userJson({
   };
 }
 
+Map<String, dynamic> _adminSummaryJson() => {
+      'total_projects': 2,
+      'published_projects': 1,
+      'total_units': 10,
+      'available_units': 7,
+      'on_hold_units': 1,
+      'reserved_units': 1,
+      'booked_units': 1,
+      'sold_units': 0,
+      'total_customers': 4,
+      'active_leads': 3,
+      'leads_by_status': {'NEW': 1, 'SITE_VISIT': 2},
+      'upcoming_follow_ups': 2,
+      'overdue_follow_ups': 0,
+      'pending_booking_approvals': 1,
+      'average_construction_progress_percent': '55.00',
+      'booked_property_value_inr': '5000000.00',
+      'pending_booking_value_inr': '6000000.00',
+      'requested_booking_amount_inr': '200000.00',
+      'collected_revenue_inr': '0.00',
+      'revenue_classification_note': 'Booked value distinct from collected.',
+      'salesperson_breakdown': <dynamic>[],
+    };
+
+Map<String, dynamic> _salesStatsJson() => {
+      'salesperson_id': 'u-sales',
+      'full_name': 'Priya Kulkarni',
+      'email': 'sales@skyline.in',
+      'assigned_leads_total': 2,
+      'active_leads': 2,
+      'converted_leads': 0,
+      'upcoming_follow_ups': 1,
+      'overdue_follow_ups': 0,
+      'pending_bookings': 1,
+      'approved_bookings': 0,
+      'booked_property_value_inr': '0.00',
+      'collected_revenue_inr': '0.00',
+    };
+
 void main() {
   setUpAll(() {
     GoogleFonts.config.allowRuntimeFetching = false;
@@ -81,156 +120,364 @@ void main() {
 
     expect(find.text('Welcome back'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
-    // Role must never be manually selected by the user
     expect(find.text('Select Role'), findsNothing);
   });
 
-  testWidgets('Admin login navigates to AdminShell and displays employees', (
-    WidgetTester tester,
-  ) async {
-    final storage = InMemorySessionStorage();
-    final adminUser = _userJson(
-      id: 'u-admin',
-      email: 'admin@skyline.in',
-      role: 'ADMIN',
-      fullName: 'Aarav Mehta',
-    );
+  testWidgets(
+    'Admin login loads Phase 4 dashboard KPIs, inventory, bookings with price exception & employees',
+    (WidgetTester tester) async {
+      final storage = InMemorySessionStorage();
+      final adminUser = _userJson(
+        id: 'u-admin',
+        email: 'admin@skyline.in',
+        role: 'ADMIN',
+        fullName: 'Aarav Mehta',
+      );
 
-    final mockClient = MockClient((request) async {
-      if (request.url.path == '/api/v1/auth/login') {
-        return http.Response(
-          jsonEncode({
-            'access_token': 'acc-admin',
-            'refresh_token': 'ref-admin',
-            'token_type': 'bearer',
-            'expires_in': 900,
-            'user': adminUser,
-          }),
-          200,
-        );
-      }
-      if (request.url.path == '/api/v1/auth/me') {
-        return http.Response(jsonEncode(adminUser), 200);
-      }
-      if (request.url.path == '/api/v1/employees') {
-        return http.Response(
-          jsonEncode([
-            {
-              'id': 'u-admin',
-              'company_id': 'comp-1',
-              'email': 'admin@skyline.in',
-              'role': 'ADMIN',
-              'status': 'ACTIVE',
-              'is_active': true,
-              'full_name': 'Aarav Mehta',
-              'phone': '+919820012345',
-              'employee_code': 'EMP-01',
-              'designation': 'Administrator',
-              'last_login_at': null,
-              'created_at': '2026-12-05T10:00:00Z',
-            }
-          ]),
-          200,
-        );
-      }
-      return http.Response('{}', 404);
-    });
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/auth/login') {
+          return http.Response(
+            jsonEncode({
+              'access_token': 'acc-admin',
+              'refresh_token': 'ref-admin',
+              'token_type': 'bearer',
+              'expires_in': 900,
+              'user': adminUser,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/auth/me') {
+          return http.Response(jsonEncode(adminUser), 200);
+        }
+        if (path == '/api/v1/employees') {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'u-admin',
+                'company_id': 'comp-1',
+                'email': 'admin@skyline.in',
+                'role': 'ADMIN',
+                'status': 'ACTIVE',
+                'is_active': true,
+                'full_name': 'Aarav Mehta',
+                'phone': '+919820012345',
+                'employee_code': 'EMP-01',
+                'designation': 'Administrator',
+                'last_login_at': null,
+                'created_at': '2026-12-05T10:00:00Z',
+              }
+            ]),
+            200,
+          );
+        }
+        if (path == '/api/v1/dashboard/summary') {
+          return http.Response(jsonEncode(_adminSummaryJson()), 200);
+        }
+        if (path == '/api/v1/projects') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'proj-1',
+                  'company_id': 'comp-1',
+                  'name': 'Skyline Residency',
+                  'code': 'SKY-01',
+                  'description': 'Luxury flats',
+                  'address': 'Baner Road',
+                  'city': 'Pune',
+                  'state': 'Maharashtra',
+                  'pin_code': '411045',
+                  'rera_number': 'P52100045678',
+                  'project_type': 'RESIDENTIAL',
+                  'status': 'UNDER_CONSTRUCTION',
+                  'construction_progress_percent': '55.00',
+                  'is_published': true,
+                  'is_archived': false,
+                }
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 50,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/properties') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'unit-1',
+                  'project_id': 'proj-1',
+                  'wing_id': 'wing-1',
+                  'floor_id': 'floor-1',
+                  'unit_number': 'A-701',
+                  'property_type': '2 BHK',
+                  'carpet_area_sqft': '920.00',
+                  'approved_base_price': '4500000.00',
+                  'additional_charges': '250000.00',
+                  'applicable_taxes': '250000.00',
+                  'approved_total_price': '5000000.00',
+                  'pricing_version': 1,
+                  'availability_status': 'RESERVED',
+                  'construction_status': 'IN_PROGRESS',
+                  'is_published': true,
+                }
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 50,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/customers') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'cust-1',
+                  'full_name': 'Rohan Kapoor',
+                  'primary_phone': '+919811122233',
+                  'budget_max': '6000000.00',
+                  'preferred_property_type': '2 BHK',
+                  'source': 'WALK_IN',
+                  'contact_consent': true,
+                  'preferred_channel': 'PHONE',
+                }
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 50,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/bookings') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'bk-1',
+                  'booking_reference': 'BK-2026-0001',
+                  'customer_id': 'cust-1',
+                  'lead_id': null,
+                  'property_unit_id': 'unit-1',
+                  'salesperson_id': 'u-admin',
+                  'approved_total_price_snapshot': '5000000.00',
+                  'pricing_version_snapshot': 1,
+                  'proposed_price': '6000000.00',
+                  'has_price_exception': true,
+                  'price_variance_amount': '1000000.00',
+                  'price_exception_authorized': false,
+                  'booking_amount': '100000.00',
+                  'status': 'PENDING_APPROVAL',
+                  'reservation_expires_at': DateTime.now()
+                      .toUtc()
+                      .add(const Duration(hours: 24))
+                      .toIso8601String(),
+                  'requested_at': DateTime.now().toUtc().toIso8601String(),
+                }
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 50,
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      });
 
-    final apiClient = ApiClient(
-      storage: storage,
-      httpClient: mockClient,
-      baseUrl: 'http://10.0.2.2:8000',
-    );
-    final auth = AuthController(storage: storage, apiClient: apiClient);
-    await auth.restoreSession();
+      final apiClient = ApiClient(
+        storage: storage,
+        httpClient: mockClient,
+        baseUrl: 'http://10.0.2.2:8000',
+      );
+      final auth = AuthController(storage: storage, apiClient: apiClient);
+      await auth.restoreSession();
 
-    await tester.pumpWidget(BuildGuardApp(authController: auth));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(BuildGuardApp(authController: auth));
+      await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.byType(TextFormField).at(0),
-      'admin@skyline.in',
-    );
-    await tester.enterText(
-      find.byType(TextFormField).at(1),
-      'StrongPassword123',
-    );
-    await tester.tap(find.text('Sign in'));
-    await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        'admin@skyline.in',
+      );
+      await tester.enterText(
+        find.byType(TextFormField).at(1),
+        'StrongPassword123',
+      );
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('ADMIN'), findsOneWidget);
-    expect(find.text('Workforce Overview'), findsOneWidget);
-    expect(find.text('Aarav Mehta'), findsOneWidget);
-  });
+      expect(find.text('ADMIN'), findsOneWidget);
+      expect(find.text('Available Units'), findsOneWidget);
+      expect(find.text('Booking Approvals Waiting'), findsOneWidget);
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      expect(find.text('Workforce Overview'), findsOneWidget);
+
+      // Navigate to Inventory tab and verify Indian formatting + pricing
+      await tester.tap(find.text('Inventory'));
+      await tester.pumpAndSettle();
+      expect(find.text('A-701 · 2 BHK'), findsOneWidget);
+      expect(find.text('₹50,00,000'), findsOneWidget);
+
+      // Navigate to Bookings tab and verify price mismatch discrepancy warning
+      await tester.tap(find.text('Bookings'));
+      await tester.pumpAndSettle();
+      expect(find.text('BK-2026-0001'), findsOneWidget);
+      expect(find.textContaining('Price Discrepancy'), findsOneWidget);
+    },
+  );
 
   testWidgets(
-      'Salesperson login navigates to SalespersonShell without fake calling status',
-      (WidgetTester tester) async {
-    final storage = InMemorySessionStorage();
-    final salesUser = _userJson(
-      id: 'u-sales',
-      email: 'sales@skyline.in',
-      role: 'SALESPERSON',
-      fullName: 'Priya Kulkarni',
-    );
+    'Salesperson login shows CRM stats, read-only inventory, bookings & honest Calling placeholder',
+    (WidgetTester tester) async {
+      final storage = InMemorySessionStorage();
+      final salesUser = _userJson(
+        id: 'u-sales',
+        email: 'sales@skyline.in',
+        role: 'SALESPERSON',
+        fullName: 'Priya Kulkarni',
+      );
 
-    final mockClient = MockClient((request) async {
-      if (request.url.path == '/api/v1/auth/login') {
-        return http.Response(
-          jsonEncode({
-            'access_token': 'acc-sales',
-            'refresh_token': 'ref-sales',
-            'token_type': 'bearer',
-            'expires_in': 900,
-            'user': salesUser,
-          }),
-          200,
-        );
-      }
-      if (request.url.path == '/api/v1/auth/me') {
-        return http.Response(jsonEncode(salesUser), 200);
-      }
-      return http.Response('{}', 404);
-    });
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/auth/login') {
+          return http.Response(
+            jsonEncode({
+              'access_token': 'acc-sales',
+              'refresh_token': 'ref-sales',
+              'token_type': 'bearer',
+              'expires_in': 900,
+              'user': salesUser,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/auth/me') {
+          return http.Response(jsonEncode(salesUser), 200);
+        }
+        if (path == '/api/v1/dashboard/salesperson') {
+          return http.Response(jsonEncode(_salesStatsJson()), 200);
+        }
+        if (path == '/api/v1/projects') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'proj-1',
+                  'company_id': 'comp-1',
+                  'name': 'Skyline Residency',
+                  'code': 'SKY-01',
+                  'address': 'Baner Road',
+                  'city': 'Pune',
+                  'state': 'Maharashtra',
+                  'pin_code': '411045',
+                  'project_type': 'RESIDENTIAL',
+                  'status': 'UNDER_CONSTRUCTION',
+                  'construction_progress_percent': '55.00',
+                  'is_published': true,
+                  'is_archived': false,
+                }
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 50,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/properties') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'unit-1',
+                  'project_id': 'proj-1',
+                  'wing_id': 'wing-1',
+                  'floor_id': 'floor-1',
+                  'unit_number': 'B-202',
+                  'property_type': '3 BHK',
+                  'carpet_area_sqft': '1250.00',
+                  'approved_base_price': '7500000.00',
+                  'additional_charges': '0.00',
+                  'applicable_taxes': '0.00',
+                  'approved_total_price': '7500000.00',
+                  'pricing_version': 2,
+                  'availability_status': 'AVAILABLE',
+                  'construction_status': 'FINISHING',
+                  'is_published': true,
+                }
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 50,
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      });
 
-    final apiClient = ApiClient(
-      storage: storage,
-      httpClient: mockClient,
-      baseUrl: 'http://10.0.2.2:8000',
-    );
-    final auth = AuthController(storage: storage, apiClient: apiClient);
-    await auth.restoreSession();
+      final apiClient = ApiClient(
+        storage: storage,
+        httpClient: mockClient,
+        baseUrl: 'http://10.0.2.2:8000',
+      );
+      final auth = AuthController(storage: storage, apiClient: apiClient);
+      await auth.restoreSession();
 
-    await tester.pumpWidget(BuildGuardApp(authController: auth));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(BuildGuardApp(authController: auth));
+      await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.byType(TextFormField).at(0),
-      'sales@skyline.in',
-    );
-    await tester.enterText(
-      find.byType(TextFormField).at(1),
-      'StrongPassword123',
-    );
-    await tester.tap(find.text('Sign in'));
-    await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        'sales@skyline.in',
+      );
+      await tester.enterText(
+        find.byType(TextFormField).at(1),
+        'StrongPassword123',
+      );
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('SALESPERSON'), findsOneWidget);
-    expect(find.text('Assigned Leads'), findsOneWidget);
-    expect(find.text('Follow-Ups & Site Visits'), findsOneWidget);
+      expect(find.text('SALESPERSON'), findsOneWidget);
+      expect(find.text('Assigned Leads'), findsOneWidget);
 
-    await tester.tap(find.text('Calling'));
-    await tester.pumpAndSettle();
+      // Verify Inventory shows read-only approved price without any Admin price edit button
+      await tester.tap(find.text('Inventory'));
+      await tester.pumpAndSettle();
+      expect(find.text('B-202 · 3 BHK'), findsOneWidget);
+      expect(find.text('Approved: ₹75,00,000'), findsOneWidget);
+      await tester.tap(find.text('B-202 · 3 BHK'));
+      await tester.pumpAndSettle();
+      expect(find.text('Submit Booking Request'), findsOneWidget);
+      expect(find.text('Update Official Price'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Office Network Gatekeeper Inactive'), findsOneWidget);
-    expect(
-      find.text('Business Calling Unavailable (Phase 5)'),
-      findsOneWidget,
-    );
-  });
+      // Open More -> Calling honest placeholder
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Calling'));
+      await tester.pumpAndSettle();
 
-  testWidgets('Invalid login shows server error and session restore/logout works',
-      (WidgetTester tester) async {
+      expect(find.text('Office Network Gatekeeper Inactive'), findsOneWidget);
+      expect(
+        find.text('Business Calling Unavailable (Phase 5)'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('Invalid login shows server error and session restore/logout works', (
+    WidgetTester tester,
+  ) async {
     final storage = InMemorySessionStorage();
     await storage.writeTokens(
       const AuthTokens(accessToken: 'stored-acc', refreshToken: 'stored-ref'),
@@ -248,6 +495,9 @@ void main() {
       }
       if (request.url.path == '/api/v1/employees') {
         return http.Response('[]', 200);
+      }
+      if (request.url.path == '/api/v1/dashboard/summary') {
+        return http.Response(jsonEncode(_adminSummaryJson()), 200);
       }
       if (request.url.path == '/api/v1/auth/logout') {
         return http.Response('{"message":"Logged out successfully."}', 200);
@@ -273,12 +523,21 @@ void main() {
     await tester.pumpAndSettle();
 
     // Restored directly into AdminShell
-    expect(find.text('Workforce Overview'), findsOneWidget);
+    expect(find.text('ADMIN'), findsOneWidget);
+    expect(find.text('Available Units'), findsOneWidget);
 
-    // Navigate to Profile tab and log out
+    // Navigate to More -> Profile and log out
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Profile'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Sign out'));
+    await tester.scrollUntilVisible(
+      find.text('Sign out'),
+      150,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();

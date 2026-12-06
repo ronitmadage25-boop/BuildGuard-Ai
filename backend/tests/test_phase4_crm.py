@@ -988,3 +988,194 @@ def test_dashboard_aggregations_and_booked_vs_collected_clarity(
     assert sales_stats["pending_bookings"] == 1
     assert Decimal(sales_stats["booked_property_value_inr"]) == Decimal("5000000.00")
     assert Decimal(sales_stats["collected_revenue_inr"]) == Decimal("0.00")
+
+
+def test_end_to_end_crm_workflow_audit_logs_and_unassign(
+    client: TestClient, db_session: Session
+) -> None:
+    """Section 10 full 12-step CRM lifecycle plus assignment deletion and audit feed."""
+    _, admin = _seed_user(
+        db_session,
+        company_name="Apex Builders",
+        company_slug="apex-builders",
+        email="admin@apex.in",
+        password="StrongPassword123",
+        role_name="ADMIN",
+        full_name="Apex Admin",
+    )
+    _, rep = _seed_user(
+        db_session,
+        company_name="Apex Builders",
+        company_slug="apex-builders",
+        email="rep@apex.in",
+        password="StrongPassword123",
+        role_name="SALESPERSON",
+        full_name="Apex Rep",
+    )
+    admin_h = _auth_header(client, "admin@apex.in", "StrongPassword123")
+    rep_h = _auth_header(client, "rep@apex.in", "StrongPassword123")
+
+    # 1. Project -> Wing -> Floor -> Property Unit
+    project_id, wing_id, floor_id, unit_id = _create_hierarchy_and_unit(
+        client, admin_h, code="APX-101", unit_number="A-301"
+    )
+
+    # 2. Assign and unassign salesperson on project cleanly
+    assign_resp = client.post(
+        f"/api/v1/projects/{project_id}/assignments",
+        json={"user_id": str(rep.id)},
+        headers=admin_h,
+    )
+    assert assign_resp.status_code == 201
+    unassign_resp = client.delete(
+        f"/api/v1/projects/{project_id}/assignments/{rep.id}",
+        headers=admin_h,
+    )
+    assert unassign_resp.status_code == 204
+    # Re-assign so salesperson can post site update
+    assert (
+        client.post(
+            f"/api/v1/projects/{project_id}/assignments",
+            json={"user_id": str(rep.id)},
+            headers=admin_h,
+        ).status_code
+        == 201
+    )
+
+    # 3. Admin updates official property price -> ₹55,00,000 and checks immutable history
+    price_upd = client.patch(
+        f"/api/v1/properties/{unit_id}/price",
+        json={
+            "approved_base_price": "5000000.00",
+            "additional_charges": "250000.00",
+            "applicable_taxes": "250000.00",
+            "reason": "Floor-rise revision",
+        },
+        headers=admin_h,
+    )
+    assert price_upd.status_code == 200
+    assert Decimal(price_upd.json()["approved_total_price"]) == Decimal("5500000.00")
+    assert len(client.get(f"/api/v1/properties/{unit_id}/price-history", headers=admin_h).json()) == 2
+
+    # 4. Customer + Lead -> Salesperson logs follow-up & updates stage
+    cust_id = client.post(
+        "/api/v1/customers",
+        json={
+            "full_name": "Rohan Kapoor",
+            "primary_phone": "+919811122233",
+            "budget_max": "6000000.00",
+        },
+        headers=admin_h,
+    ).json()["id"]
+    lead_id = client.post(
+        "/api/v1/leads",
+        json={
+            "customer_id": cust_id,
+            "interested_project_id": project_id,
+            "assigned_to_user_id": str(rep.id),
+            "priority": "HIGH",
+        },
+        headers=admin_h,
+    ).json()["id"]
+
+    assert (
+        client.patch(
+            f"/api/v1/leads/{lead_id}",
+            json={"status": "SITE_VISIT"},
+            headers=rep_h,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/v1/leads/{lead_id}/activities",
+            json={"activity_type": "NOTE_ADDED", "note": "Visited Wing A 3rd floor"},
+            headers=rep_h,
+        ).status_code
+        == 201
+    )
+
+    # 5. Salesperson submits construction update + JPEG/PNG photo -> Admin approves & publishes
+    upd_resp = client.post(
+        "/api/v1/construction/updates",
+        json={
+            "project_id": project_id,
+            "wing_id": wing_id,
+            "title": "Wing A Slab Concreted",
+            "description": "Completed curing inspection.",
+            "update_date": date.today().isoformat(),
+            "progress_percent": "62.50",
+            "publish_immediately": False,
+        },
+        headers=rep_h,
+    )
+    assert upd_resp.status_code == 201
+    update_id = upd_resp.json()["id"]
+    media_resp = client.post(
+        f"/api/v1/construction/updates/{update_id}/media",
+        files={"file": ("site.png", SAMPLE_PNG, "image/png")},
+        headers=rep_h,
+    )
+    assert media_resp.status_code == 201
+    media_id = media_resp.json()["id"]
+    assert client.get(f"/api/v1/construction/media/{media_id}/download", headers=admin_h).status_code == 200
+
+    assert (
+        client.post(
+            f"/api/v1/construction/updates/{update_id}/approve",
+            json={"publish": True, "review_notes": "Verified photo"},
+            headers=admin_h,
+        ).status_code
+        == 200
+    )
+
+    # 6. Salesperson submits booking with price mismatch (₹60L vs ₹55L) -> Admin authorizes -> Unit BOOKED -> SOLD
+    bk_resp = client.post(
+        "/api/v1/bookings",
+        json={
+            "customer_id": cust_id,
+            "lead_id": lead_id,
+            "property_unit_id": unit_id,
+            "proposed_price": "6000000.00",
+            "booking_amount": "200000.00",
+        },
+        headers=rep_h,
+    )
+    assert bk_resp.status_code == 201
+    bk_id = bk_resp.json()["id"]
+    assert bk_resp.json()["has_price_exception"] is True
+
+    # Must fail without explicit exception authorization
+    assert (
+        client.post(
+            f"/api/v1/bookings/{bk_id}/approve",
+            json={"authorize_price_exception": False},
+            headers=admin_h,
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            f"/api/v1/bookings/{bk_id}/approve",
+            json={"authorize_price_exception": True, "review_remarks": "Corner PLC approved"},
+            headers=admin_h,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/api/v1/properties/{unit_id}/mark-sold",
+            headers=admin_h,
+        ).json()["availability_status"]
+        == "SOLD"
+    )
+
+    # 7. Audit logs accessible to Admin only & scoped to company
+    assert client.get("/api/v1/audit-logs", headers=rep_h).status_code == 403
+    logs_resp = client.get("/api/v1/audit-logs", headers=admin_h)
+    assert logs_resp.status_code == 200
+    actions = {item["action"] for item in logs_resp.json()["items"]}
+    assert "PROJECT_SALESPERSON_UNASSIGNED" in actions
+    assert "BOOKING_APPROVED" in actions
+    assert "PROPERTY_MARKED_SOLD" in actions
+
