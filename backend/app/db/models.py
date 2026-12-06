@@ -3,6 +3,13 @@
 from app.db.base import Base
 from app.modules.audit.models import AuditLog
 from app.modules.bookings.models import Booking
+from app.modules.calling.models import (
+    AuthorizedOfficeNetwork,
+    BusinessCall,
+    CallRecording,
+    CallStatusEvent,
+    TelephonyProviderConfig,
+)
 from app.modules.construction.models import (
     ConstructionMedia,
     ConstructionMilestone,
@@ -50,4 +57,9 @@ __all__ = [
     "ConstructionUpdate",
     "ConstructionMedia",
     "Booking",
+    "AuthorizedOfficeNetwork",
+    "TelephonyProviderConfig",
+    "BusinessCall",
+    "CallStatusEvent",
+    "CallRecording",
 ]

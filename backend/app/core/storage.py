@@ -17,6 +17,73 @@ MIME_EXTENSIONS: dict[str, str] = {
     "image/webp": "webp",
 }
 
+AUDIO_MIME_EXTENSIONS: dict[str, str] = {
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/mpeg": "mp3",
+    "audio/mp3": "mp3",
+    "audio/ogg": "ogg",
+    "audio/mp4": "m4a",
+}
+
+
+def validate_and_sniff_audio(
+    *,
+    content: bytes,
+    declared_mime: str | None,
+    max_size_bytes: int,
+) -> tuple[str, str, int, str]:
+    """Validate audio size, signature, and MIME for call recording ingestion."""
+    size_bytes = len(content)
+    if size_bytes == 0:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Downloaded call recording payload is empty.",
+        )
+    if size_bytes > max_size_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Call recording exceeds maximum allowed size of {max_size_bytes} bytes.",
+        )
+
+    detected_mime: str | None = None
+    if len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WAVE":
+        detected_mime = "audio/wav"
+    elif content.startswith(b"ID3") or (
+        len(content) >= 2 and content[0] == 0xFF and (content[1] & 0xE0) == 0xE0
+    ):
+        detected_mime = "audio/mpeg"
+    elif content.startswith(b"OggS"):
+        detected_mime = "audio/ogg"
+    elif len(content) >= 12 and content[4:8] == b"ftyp":
+        detected_mime = "audio/mp4"
+
+    if detected_mime is None:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Invalid call recording audio signature. Expected WAV, MP3, OGG, or M4A audio.",
+        )
+
+    if declared_mime:
+        normalized = declared_mime.split(";")[0].strip().lower()
+        if normalized == "audio/x-wav":
+            normalized = "audio/wav"
+        if normalized == "audio/mp3":
+            normalized = "audio/mpeg"
+        if (
+            normalized in AUDIO_MIME_EXTENSIONS
+            and normalized != detected_mime
+            and not (normalized == "audio/wav" and detected_mime == "audio/wav")
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Recording Content-Type header mismatches actual audio payload.",
+            )
+
+    ext = AUDIO_MIME_EXTENSIONS[detected_mime]
+    checksum = hashlib.sha256(content).hexdigest()
+    return detected_mime, ext, size_bytes, checksum
+
 
 def validate_and_sniff_image(
     *,

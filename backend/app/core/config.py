@@ -41,6 +41,30 @@ class Settings(BaseSettings):
     ]
     booking_reservation_ttl_hours: int = 48
 
+    # Phase 5 Step 1: Office network trust, Business Calling, and Exotel configuration
+    telephony_provider: str = "mock"
+    telephony_public_base_url: str = ""
+    trusted_proxy_cidrs: list[str] = []
+
+    exotel_account_sid: str = ""
+    exotel_api_key: str = ""
+    exotel_api_token: str = ""
+    exotel_subdomain: str = "api.in.exotel.com"
+    exotel_caller_id: str = ""
+    exotel_recording_channels: str = "dual"
+    exotel_wait_url: str = ""
+    exotel_flow_url: str = ""
+    exotel_webhook_token: str = ""
+    exotel_webhook_hmac_secret: str = ""
+    exotel_webhook_allowed_cidrs: list[str] = []
+    exotel_request_timeout_seconds: float = 10.0
+
+    call_initiation_rate_limit_attempts: int = 10
+    call_initiation_rate_limit_window_seconds: int = 60
+    recording_max_size_bytes: int = 50 * 1024 * 1024
+    recording_retention_days: int = 180
+    recording_download_max_retries: int = 3
+
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_ROOT / ".env"),
         env_file_encoding="utf-8",

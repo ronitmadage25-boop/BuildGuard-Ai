@@ -1,1 +1,1 @@
-"""Office-network-gated business calling orchestration module (Phase 5)."""
+"""Business calling, office network verification, and call recording module."""

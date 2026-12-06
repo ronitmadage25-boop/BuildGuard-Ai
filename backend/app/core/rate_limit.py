@@ -39,12 +39,16 @@ class LoginRateLimiter:
             return False, 0
 
     def record_failure(self, key: str, *, window_seconds: int) -> None:
-        """Record a failed authentication attempt timestamp."""
+        """Record an event attempt timestamp inside the sliding window."""
         now = time.monotonic()
         with self._lock:
             bucket = self._attempts.setdefault(key, deque())
             self._prune(bucket, now, window_seconds)
             bucket.append(now)
+
+    def record_hit(self, key: str, *, window_seconds: int) -> None:
+        """Alias for recording a rate-limited operation hit."""
+        self.record_failure(key, window_seconds=window_seconds)
 
     def reset_key(self, key: str) -> None:
         """Clear failed attempts on successful authentication."""
@@ -58,3 +62,4 @@ class LoginRateLimiter:
 
 
 login_rate_limiter = LoginRateLimiter()
+call_rate_limiter = LoginRateLimiter()

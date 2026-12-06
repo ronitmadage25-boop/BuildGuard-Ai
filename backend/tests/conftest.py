@@ -14,7 +14,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, get_settings
-from app.core.rate_limit import login_rate_limiter
+from app.core.rate_limit import call_rate_limiter, login_rate_limiter
 from app.db.session import get_db
 from app.main import app
 
@@ -58,10 +58,16 @@ def db_session_factory(test_engine) -> Generator[sessionmaker[Session], None, No
         expire_on_commit=False,
     )
     login_rate_limiter.clear_all()
+    call_rate_limiter.clear_all()
     with test_engine.begin() as conn:
         conn.execute(
             text(
                 "TRUNCATE TABLE "
+                "call_recordings, "
+                "call_status_events, "
+                "business_calls, "
+                "telephony_provider_configs, "
+                "authorized_office_networks, "
                 "bookings, "
                 "construction_media, "
                 "construction_updates, "
@@ -87,6 +93,7 @@ def db_session_factory(test_engine) -> Generator[sessionmaker[Session], None, No
         )
     yield factory
     login_rate_limiter.clear_all()
+    call_rate_limiter.clear_all()
 
 
 @pytest.fixture()
