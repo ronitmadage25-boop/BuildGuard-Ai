@@ -1,4 +1,4 @@
-import { PhoneCall, Sparkles } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 
 import { Skeleton } from './components/ui/Primitives'
@@ -7,6 +7,8 @@ import { useAuth } from './context/useAuth'
 import { DashboardLayout } from './layouts/DashboardLayout'
 import { ActivateAccountPage } from './pages/ActivateAccountPage'
 import { BookingsPage } from './pages/BookingsPage'
+import { CallingSettingsPage } from './pages/CallingSettingsPage'
+import { CallsPage } from './pages/CallsPage'
 import { ConstructionPage } from './pages/ConstructionPage'
 import { EmployeesPage } from './pages/EmployeesPage'
 import { InventoryPage } from './pages/InventoryPage'
@@ -82,21 +84,8 @@ export function App() {
             <Route path="/inventory" element={<InventoryPage />} />
             <Route path="/leads" element={<LeadsPage />} />
             <Route path="/customers" element={<LeadsPage />} />
-            <Route
-              path="/calls"
-              element={
-                <ModulePlaceholderPage
-                  title="Calls and Recordings"
-                  phase="Phase 5"
-                  summary="Office-network-authorized business call history and encrypted recordings."
-                  icon={<PhoneCall className="h-5 w-5" />}
-                  capabilities={[
-                    'Authorized office network verification policies',
-                    'Immutable S3-backed business recording playback (no salesperson delete)',
-                  ]}
-                />
-              }
-            />
+            <Route path="/calls" element={<CallsPage />} />
+            <Route path="/calling-settings" element={<CallingSettingsPage />} />
             <Route
               path="/ai-insights"
               element={

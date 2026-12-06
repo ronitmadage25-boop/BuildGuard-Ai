@@ -400,6 +400,8 @@ def test_exotel_click_to_call_webhooks_out_of_order_recording_and_admin_access(
         "exotel_api_key": "exotel_test_key_never_expose",
         "exotel_api_token": "exotel_test_tok_never_expose",
         "exotel_caller_id": "+918045678900",
+        "exotel_flow_url": "http://my.exotel.com/skyline_sid/exoml/start_voice/101",
+        "exotel_kyc_verified": True,
         "exotel_webhook_token": webhook_token,
         "exotel_webhook_hmac_secret": hmac_secret,
         "recording_download_max_retries": 3,
@@ -660,6 +662,8 @@ def test_provider_failure_recording_download_failure_retry_and_disabled_employee
         "exotel_api_key": "pin_key",
         "exotel_api_token": "pin_tok",
         "exotel_caller_id": "+918045678901",
+        "exotel_flow_url": "http://my.exotel.com/pin_sid/exoml/start_voice/102",
+        "exotel_kyc_verified": True,
         "exotel_webhook_token": "hook-tok",
         "recording_download_max_retries": 2,
     }
@@ -829,6 +833,8 @@ def test_storage_failure_presigned_s3_header_safety_fail_closed_webhook_and_rate
         "exotel_api_key": "sum_key",
         "exotel_api_token": "sum_tok",
         "exotel_caller_id": "+918045678902",
+        "exotel_flow_url": "http://my.exotel.com/sum_sid/exoml/start_voice/103",
+        "exotel_kyc_verified": True,
         "exotel_webhook_token": "sum-hook-tok",
         "call_initiation_rate_limit_attempts": 1,
         "call_initiation_rate_limit_window_seconds": 60,
@@ -906,4 +912,167 @@ def test_storage_failure_presigned_s3_header_safety_fail_closed_webhook_and_rate
     finally:
         mock_http.close()
         app.dependency_overrides.clear()
+
+
+def test_calling_summary_filters_employee_phone_and_exotel_safety_gates(
+    db_session_factory: sessionmaker[Session], db_session: Session, tmp_path: Path
+) -> None:
+    seed = _seed_calling_tenant(
+        db_session,
+        company_name="Metro Developers",
+        company_slug="metro-developers",
+        admin_email="admin@metro.in",
+        sales_email="sales@metro.in",
+        sales_phone=None,  # Missing employee mobile initially
+    )
+    # Assign a second customer to other_sales so employee breakdown has multiple rows
+    cust2 = Customer(
+        company_id=seed["company"].id,
+        full_name="Ananya Sharma",
+        primary_phone="+919820033333",
+        contact_consent=True,
+        created_by_user_id=seed["admin"].id,
+    )
+    db_session.add(cust2)
+    db_session.flush()
+    db_session.add(
+        Lead(
+            company_id=seed["company"].id,
+            customer_id=cust2.id,
+            assigned_to_user_id=seed["other_sales"].id,
+            assigned_by_user_id=seed["admin"].id,
+            status="NEW",
+            priority="MEDIUM",
+            created_by_user_id=seed["admin"].id,
+        )
+    )
+    db_session.commit()
+
+    try:
+        with _make_ip_client(
+            db_session_factory,
+            peer_ip="203.0.113.80",
+            tmp_path=tmp_path,
+            extra_settings={
+                "telephony_provider": "mock",
+                "exotel_account_sid": "met_sid",
+                "exotel_api_key": "met_key",
+                "exotel_api_token": "met_tok",
+                "exotel_webhook_token": "met-hook",
+            },
+        ) as client:
+            admin_h = _login_headers(client, "admin@metro.in", "AdminPassword123!")
+            sales_h = _login_headers(client, "sales@metro.in", "SalesPassword123!")
+            other_h = _login_headers(client, "other.sales@metro.in", "SalesPassword123!")
+
+            assert (
+                client.post(
+                    "/api/v1/calling/networks",
+                    json={"label": "HQ", "cidr": "203.0.113.80/32"},
+                    headers=admin_h,
+                ).status_code
+                == 201
+            )
+
+            # 1. Config readiness lists invalid missing employee phone & allows admin to update it
+            cfg_before = client.get("/api/v1/calling/config", headers=admin_h).json()
+            assert cfg_before["exotel_ready_for_production"] is False
+            readiness_map = {
+                item["email"]: item for item in cfg_before["employee_phone_readiness"]
+            }
+            assert readiness_map["sales@metro.in"]["valid"] is False
+
+            # Update salesperson phone via PATCH /employees/{id}/phone
+            upd_phone = client.patch(
+                f"/api/v1/employees/{seed['sales'].id}/phone",
+                json={"phone": "9820011111"},
+                headers=admin_h,
+            )
+            assert upd_phone.status_code == 200
+            assert upd_phone.json()["phone"] == "+919820011111"
+
+            # 2. Live EXOTEL cannot be enabled when KYC is unverified or IN_APP_ONLY notice is selected
+            block_no_kyc = client.put(
+                "/api/v1/calling/config",
+                json={
+                    "provider_name": "EXOTEL",
+                    "is_enabled": True,
+                    "kyc_verified": False,
+                    "caller_id_number": "+918045678900",
+                    "recording_enabled": True,
+                    "recording_notice_mode": "EXOTEL_FLOW_GREETING",
+                    "flow_app_id": "999",
+                },
+                headers=admin_h,
+            )
+            assert block_no_kyc.status_code == 400
+            assert "KYC" in block_no_kyc.json()["detail"]
+
+            block_in_app_only = client.put(
+                "/api/v1/calling/config",
+                json={
+                    "provider_name": "EXOTEL",
+                    "is_enabled": True,
+                    "kyc_verified": True,
+                    "caller_id_number": "+918045678900",
+                    "recording_enabled": True,
+                    "recording_notice_mode": "IN_APP_ONLY",
+                },
+                headers=admin_h,
+            )
+            assert block_in_app_only.status_code == 400
+            assert "Salesperson in-app acknowledgement alone" in block_in_app_only.json()["detail"]
+
+            # 3. Run two simulated calls across two employees & sync one to COMPLETED + STORED
+            c1 = client.post(
+                "/api/v1/calling/calls",
+                json={
+                    "customer_id": str(seed["customer"].id),
+                    "recording_notice_acknowledged": True,
+                },
+                headers=sales_h,
+            )
+            assert c1.status_code == 201
+            call1_id = c1.json()["id"]
+            assert client.post(f"/api/v1/calling/calls/{call1_id}/sync", headers=sales_h).status_code == 200
+
+            c2 = client.post(
+                "/api/v1/calling/calls",
+                json={
+                    "customer_id": str(cust2.id),
+                    "recording_notice_acknowledged": True,
+                },
+                headers=other_h,
+            )
+            assert c2.status_code == 201
+
+            # Verify pagination size=1 still sees complete DB metrics via /calling/summary
+            paged = client.get("/api/v1/calling/calls?page_size=1&page=1", headers=admin_h).json()
+            assert len(paged["items"]) == 1
+            assert paged["total"] == 2
+
+            summary = client.get("/api/v1/calling/summary", headers=admin_h).json()
+            assert summary["total_calls"] == 2
+            assert summary["connected_calls"] == 1
+            assert summary["available_recordings"] == 1
+            assert summary["simulated_calls"] == 2
+            assert summary["real_calls"] == 0
+            assert summary["total_conversation_duration_seconds"] == 8
+            assert len(summary["employee_breakdown"]) == 2
+
+            # Filter search & status on /calls and /calls/my
+            search_sharma = client.get(
+                "/api/v1/calling/calls?search=Ananya", headers=admin_h
+            ).json()
+            assert search_sharma["total"] == 1
+            assert search_sharma["items"][0]["customer_name"] == "Ananya Sharma"
+
+            my_completed = client.get(
+                "/api/v1/calling/calls/my?status=COMPLETED&search=Rohan", headers=sales_h
+            ).json()
+            assert my_completed["total"] == 1
+            assert my_completed["items"][0]["id"] == call1_id
+    finally:
+        app.dependency_overrides.clear()
+
 

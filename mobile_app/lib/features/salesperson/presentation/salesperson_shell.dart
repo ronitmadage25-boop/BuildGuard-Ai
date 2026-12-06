@@ -365,7 +365,7 @@ class _SalesHomeTab extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'In-App Business Calling',
+                          'Business Calling',
                           style: TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w600,
@@ -373,7 +373,7 @@ class _SalesHomeTab extends StatelessWidget {
                         ),
                         SizedBox(height: 2),
                         Text(
-                          'Scheduled for Phase 5 rollout',
+                          'Dial assigned customers on office network & view logs',
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.secondaryText,
@@ -384,7 +384,7 @@ class _SalesHomeTab extends StatelessWidget {
                   ),
                   OutlinedButton(
                     onPressed: () => onOpenMore(SalesMoreSection.calling),
-                    child: const Text('Status'),
+                    child: const Text('Open'),
                   ),
                 ],
               ),

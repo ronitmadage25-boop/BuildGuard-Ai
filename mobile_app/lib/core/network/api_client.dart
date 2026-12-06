@@ -8,6 +8,7 @@ import 'package:http_parser/http_parser.dart';
 
 import '../config/app_config.dart';
 import '../models/auth_models.dart';
+import '../models/calling_models.dart';
 import '../models/crm_models.dart';
 import '../storage/secure_session_storage.dart';
 
@@ -892,6 +893,305 @@ class ApiClient {
     return (data['expired_count'] as num?)?.toInt() ?? 0;
   }
 
+  // Phase 5: Business Calling, Office Networks & Recordings
+  Future<EmployeeItem> updateEmployeePhone({
+    required String employeeId,
+    String? phone,
+  }) async {
+    final data = await _authorizedRequest(
+      'PATCH',
+      '/api/v1/employees/$employeeId/phone',
+      body: {
+        'phone': (phone?.trim().isNotEmpty ?? false) ? phone!.trim() : null,
+      },
+    );
+    return EmployeeItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<OfficeNetworkListResponse> listOfficeNetworks() async {
+    final data =
+        await _authorizedRequest('GET', '/api/v1/calling/networks')
+            as Map<String, dynamic>;
+    return OfficeNetworkListResponse.fromJson(data);
+  }
+
+  Future<OfficeNetworkItem> createOfficeNetwork({
+    required String label,
+    required String cidr,
+    required String networkType,
+    String? notes,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/calling/networks',
+      body: {
+        'label': label.trim(),
+        'cidr': cidr.trim(),
+        'network_type': networkType,
+        'notes': (notes?.trim().isNotEmpty ?? false) ? notes!.trim() : null,
+        'is_active': true,
+      },
+    );
+    return OfficeNetworkItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<OfficeNetworkItem> updateOfficeNetwork({
+    required String networkId,
+    String? label,
+    String? networkType,
+    String? notes,
+    bool? isActive,
+  }) async {
+    final data = await _authorizedRequest(
+      'PATCH',
+      '/api/v1/calling/networks/$networkId',
+      body: {
+        if (label case final String l) 'label': l.trim(),
+        'network_type': ?networkType,
+        if (notes case final String n)
+          'notes': n.trim().isNotEmpty ? n.trim() : null,
+        'is_active': ?isActive,
+      },
+    );
+    return OfficeNetworkItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<void> deleteOfficeNetwork(String networkId) async {
+    await _authorizedRequest('DELETE', '/api/v1/calling/networks/$networkId');
+  }
+
+  Future<TelephonyConfigItem> getTelephonyConfig() async {
+    final data =
+        await _authorizedRequest('GET', '/api/v1/calling/config')
+            as Map<String, dynamic>;
+    return TelephonyConfigItem.fromJson(data);
+  }
+
+  Future<TelephonyConfigItem> updateTelephonyConfig({
+    required String providerName,
+    required bool isEnabled,
+    required bool kycVerified,
+    String? callerIdNumber,
+    String? exotelSubdomain,
+    String? flowAppId,
+    required bool recordingEnabled,
+    required String recordingChannels,
+    required String recordingNoticeMode,
+    required String recordingNoticeText,
+    required int retentionDays,
+  }) async {
+    final data = await _authorizedRequest(
+      'PUT',
+      '/api/v1/calling/config',
+      body: {
+        'provider_name': providerName,
+        'is_enabled': isEnabled,
+        'kyc_verified': kycVerified,
+        'caller_id_number':
+            (callerIdNumber?.trim().isNotEmpty ?? false)
+                ? callerIdNumber!.trim()
+                : null,
+        'exotel_subdomain': exotelSubdomain,
+        'flow_app_id':
+            (flowAppId?.trim().isNotEmpty ?? false) ? flowAppId!.trim() : null,
+        'recording_enabled': recordingEnabled,
+        'recording_channels': recordingChannels,
+        'recording_notice_mode': recordingNoticeMode,
+        'recording_notice_text': recordingNoticeText.trim(),
+        'retention_days': retentionDays,
+      },
+    );
+    return TelephonyConfigItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<CallingEligibilityResult> checkCallingEligibility({
+    String? customerId,
+  }) async {
+    final path = _withQuery('/api/v1/calling/eligibility', {
+      'customer_id': customerId,
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    return CallingEligibilityResult.fromJson(data);
+  }
+
+  Future<BusinessCallItem> initiateBusinessCall({
+    required String customerId,
+    String? leadId,
+    String? propertyUnitId,
+    String? idempotencyKey,
+    required bool recordingNoticeAcknowledged,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/calling/calls',
+      body: {
+        'customer_id': customerId,
+        'lead_id': leadId,
+        'property_unit_id': propertyUnitId,
+        'idempotency_key': idempotencyKey,
+        'recording_notice_acknowledged': recordingNoticeAcknowledged,
+      },
+    );
+    return BusinessCallItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<PaginatedList<BusinessCallItem>> listMyBusinessCalls({
+    String? customerId,
+    String? status,
+    String? search,
+    String? dateFrom,
+    String? dateTo,
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    final path = _withQuery('/api/v1/calling/calls/my', {
+      'customer_id': customerId,
+      'status': status,
+      'search': search,
+      'date_from': dateFrom,
+      'date_to': dateTo,
+      'page': '$page',
+      'page_size': '$pageSize',
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    final rawItems = data['items'] as List<dynamic>? ?? const [];
+    return PaginatedList(
+      items:
+          rawItems
+              .map((e) => BusinessCallItem.fromJson(e as Map<String, dynamic>))
+              .toList(),
+      total: (data['total'] as num?)?.toInt() ?? 0,
+      page: (data['page'] as num?)?.toInt() ?? page,
+      pageSize: (data['page_size'] as num?)?.toInt() ?? pageSize,
+    );
+  }
+
+  Future<CallingSummaryResponse> getCallingSummary({
+    String? employeeId,
+    String? status,
+    String? recordingStatus,
+    bool? isSimulated,
+    String? search,
+    String? dateFrom,
+    String? dateTo,
+  }) async {
+    final path = _withQuery('/api/v1/calling/summary', {
+      'employee_id': employeeId,
+      'status': status,
+      'recording_status': recordingStatus,
+      'is_simulated': isSimulated == null ? null : (isSimulated ? 'true' : 'false'),
+      'search': search,
+      'date_from': dateFrom,
+      'date_to': dateTo,
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    return CallingSummaryResponse.fromJson(data);
+  }
+
+  Future<PaginatedList<BusinessCallItem>> listCompanyBusinessCalls({
+    String? employeeId,
+    String? customerId,
+    String? status,
+    String? recordingStatus,
+    bool? isSimulated,
+    String? search,
+    String? dateFrom,
+    String? dateTo,
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    final path = _withQuery('/api/v1/calling/calls', {
+      'employee_id': employeeId,
+      'customer_id': customerId,
+      'status': status,
+      'recording_status': recordingStatus,
+      'is_simulated': isSimulated == null ? null : (isSimulated ? 'true' : 'false'),
+      'search': search,
+      'date_from': dateFrom,
+      'date_to': dateTo,
+      'page': '$page',
+      'page_size': '$pageSize',
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    final rawItems = data['items'] as List<dynamic>? ?? const [];
+    return PaginatedList(
+      items:
+          rawItems
+              .map((e) => BusinessCallItem.fromJson(e as Map<String, dynamic>))
+              .toList(),
+      total: (data['total'] as num?)?.toInt() ?? 0,
+      page: (data['page'] as num?)?.toInt() ?? page,
+      pageSize: (data['page_size'] as num?)?.toInt() ?? pageSize,
+    );
+  }
+
+  Future<BusinessCallItem> getBusinessCall(String callId) async {
+    final data = await _authorizedRequest('GET', '/api/v1/calling/calls/$callId');
+    return BusinessCallItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<BusinessCallItem> syncBusinessCall(String callId) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/calling/calls/$callId/sync',
+    );
+    return BusinessCallItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<Uint8List> downloadCallRecordingBytes(
+    String callId, {
+    bool allowRefreshRetry = true,
+  }) async {
+    final tokens = await storage.readTokens();
+    if (tokens == null) {
+      throw const ApiException(401, 'No active session.');
+    }
+    final uri = Uri.parse('$_baseUrl/api/v1/calling/calls/$callId/recording/stream');
+    final response = await _httpClient
+        .get(uri, headers: {'Authorization': 'Bearer ${tokens.accessToken}'})
+        .timeout(const Duration(seconds: 25));
+
+    if (response.statusCode == 401 && allowRefreshRetry) {
+      final refreshed = await refreshSessionTokens();
+      if (refreshed != null) {
+        return downloadCallRecordingBytes(callId, allowRefreshRetry: false);
+      }
+      throw const ApiException(401, 'Your session expired.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, _extractErrorMessage(response));
+    }
+    return response.bodyBytes;
+  }
+
+  Future<CallRecordingSummaryItem> retryRecordingDownload(String callId) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/calling/calls/$callId/recording/retry-download',
+    );
+    return CallRecordingSummaryItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<CallRecordingSummaryItem> deleteCallRecording({
+    required String callId,
+    required String reason,
+  }) async {
+    final data = await _authorizedRequest(
+      'DELETE',
+      '/api/v1/calling/calls/$callId/recording',
+      body: {'reason': reason.trim()},
+    );
+    return CallRecordingSummaryItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<int> purgeExpiredRecordings() async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/calling/recordings/purge-expired',
+    ) as Map<String, dynamic>;
+    return (data['purged_count'] as num?)?.toInt() ?? 0;
+  }
+
   String _withQuery(String basePath, Map<String, String?> params) {
     final cleaned = <String, String>{};
     params.forEach((key, value) {
@@ -996,7 +1296,7 @@ class ApiClient {
         headers: {'Authorization': 'Bearer ${tokens.accessToken}'},
         body: body,
       );
-      return jsonDecode(response.body);
+      return jsonDecode(utf8.decode(response.bodyBytes));
     } on ApiException catch (err) {
       if (err.statusCode == 401 && allowRefreshRetry) {
         final refreshed = await refreshSessionTokens();
@@ -1082,7 +1382,7 @@ class ApiClient {
   }
 
   Map<String, dynamic> _decodeJsonMap(http.Response response) {
-    final decoded = jsonDecode(response.body);
+    final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     if (decoded is! Map<String, dynamic>) {
       throw const ApiException(500, 'Unexpected response payload from server.');
     }
@@ -1091,11 +1391,16 @@ class ApiClient {
 
   String _extractErrorMessage(http.Response response) {
     try {
-      final decoded = jsonDecode(response.body);
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is Map<String, dynamic>) {
         final detail = decoded['detail'];
         if (detail is String && detail.isNotEmpty) {
           return detail;
+        }
+        if (detail is Map<String, dynamic> &&
+            detail['message'] is String &&
+            (detail['message'] as String).isNotEmpty) {
+          return detail['message'] as String;
         }
         if (detail is List && detail.isNotEmpty) {
           final first = detail.first;

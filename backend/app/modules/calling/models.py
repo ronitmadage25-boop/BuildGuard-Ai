@@ -106,6 +106,9 @@ class TelephonyProviderConfig(Base):
     is_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )
+    kyc_verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     caller_id_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     account_sid_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
     exotel_subdomain: Mapped[str | None] = mapped_column(String(120), nullable=True)

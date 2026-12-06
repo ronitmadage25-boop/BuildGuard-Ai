@@ -57,6 +57,7 @@ class OfficeNetworkListResponse(BaseModel):
 class TelephonyConfigUpdateRequest(BaseModel):
     provider_name: ProviderMode = "MOCK"
     is_enabled: bool = True
+    kyc_verified: bool = False
     caller_id_number: str | None = Field(default=None, max_length=32)
     account_sid_ref: str | None = Field(default=None, max_length=64)
     exotel_subdomain: str | None = Field(default=None, max_length=120)
@@ -75,11 +76,22 @@ class TelephonyConfigUpdateRequest(BaseModel):
     retention_days: int = Field(default=180, ge=1, le=3650)
 
 
+class EmployeePhoneReadinessItem(BaseModel):
+    user_id: uuid.UUID
+    full_name: str
+    email: str
+    role: str
+    phone: str | None
+    valid: bool
+    reason: str | None = None
+
+
 class TelephonyConfigResponse(BaseModel):
     company_id: uuid.UUID
     provider_name: str
     is_enabled: bool
     is_simulation_mode: bool
+    kyc_verified: bool
     caller_id_number: str | None
     account_sid_ref: str | None
     exotel_subdomain: str
@@ -92,8 +104,35 @@ class TelephonyConfigResponse(BaseModel):
     exotel_credentials_configured: bool
     exotel_caller_id_configured: bool
     webhook_security_configured: bool
+    provider_disclosure_configured: bool
+    exotel_ready_for_production: bool
+    blocking_reasons: list[str]
     provider_notice_limitations: list[str]
+    employee_phone_readiness: list[EmployeePhoneReadinessItem] = []
     updated_at: datetime | None = None
+
+
+class EmployeeCallingSummaryItem(BaseModel):
+    employee_id: uuid.UUID
+    employee_name: str
+    total_calls: int
+    connected_calls: int
+    failed_or_unanswered: int
+    total_conversation_duration_seconds: int
+    available_recordings: int
+
+
+class CallingSummaryResponse(BaseModel):
+    total_calls: int
+    connected_calls: int
+    failed_and_unanswered_calls: int
+    total_conversation_duration_seconds: int
+    total_duration_seconds: int
+    available_recordings: int
+    failed_recording_downloads: int
+    simulated_calls: int
+    real_calls: int
+    employee_breakdown: list[EmployeeCallingSummaryItem]
 
 
 class CallingEligibilityResponse(BaseModel):

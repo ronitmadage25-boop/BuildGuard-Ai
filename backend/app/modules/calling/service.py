@@ -9,8 +9,9 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import Settings
 from app.core.rate_limit import call_rate_limiter
@@ -43,8 +44,11 @@ from app.modules.calling.schemas import (
     BusinessCallInitiateRequest,
     BusinessCallResponse,
     CallingEligibilityResponse,
+    CallingSummaryResponse,
     CallRecordingSummaryResponse,
     CallStatusEventResponse,
+    EmployeeCallingSummaryItem,
+    EmployeePhoneReadinessItem,
     OfficeNetworkCreateRequest,
     OfficeNetworkListResponse,
     OfficeNetworkResponse,
@@ -55,7 +59,7 @@ from app.modules.calling.schemas import (
 )
 from app.modules.crm.models import LeadActivity
 from app.modules.crm.repository import get_customer_for_user
-from app.modules.identity.models import User
+from app.modules.identity.models import EmployeeProfile, Role, User
 
 TERMINAL_CALL_STATUSES = {"COMPLETED", "BUSY", "NO_ANSWER", "FAILED", "CANCELED"}
 STATUS_ORDER_RANK: dict[str, int] = {
@@ -96,9 +100,16 @@ def _build_default_config_values(settings: Settings) -> dict[str, Any]:
         if settings.telephony_provider.strip().upper() == "EXOTEL"
         else "MOCK"
     )
+    default_mode = "IN_APP_ONLY"
+    if provider_default == "EXOTEL":
+        if settings.exotel_flow_url.strip():
+            default_mode = "EXOTEL_FLOW_GREETING"
+        elif settings.exotel_wait_url.strip():
+            default_mode = "EXOTEL_WAIT_URL"
     return {
         "provider_name": provider_default,
         "is_enabled": True,
+        "kyc_verified": bool(settings.exotel_kyc_verified),
         "caller_id_number": settings.exotel_caller_id.strip() or None,
         "account_sid_ref": None,
         "exotel_subdomain": settings.exotel_subdomain.strip() or "api.in.exotel.com",
@@ -109,7 +120,7 @@ def _build_default_config_values(settings: Settings) -> dict[str, Any]:
             if settings.exotel_recording_channels in ("single", "dual")
             else "dual"
         ),
-        "recording_notice_mode": "IN_APP_ONLY",
+        "recording_notice_mode": default_mode,
         "recording_notice_text": (
             "Notice: This business call with the sales representative is recorded for "
             "service quality and pricing accuracy."
@@ -345,6 +356,7 @@ def _resolve_company_config(
     return row, {
         "provider_name": row.provider_name,
         "is_enabled": row.is_enabled,
+        "kyc_verified": bool(row.kyc_verified or settings.exotel_kyc_verified),
         "caller_id_number": row.caller_id_number or settings.exotel_caller_id.strip() or None,
         "account_sid_ref": row.account_sid_ref,
         "exotel_subdomain": row.exotel_subdomain or settings.exotel_subdomain.strip() or "api.in.exotel.com",
@@ -357,21 +369,112 @@ def _resolve_company_config(
     }
 
 
-def get_telephony_config_response(
-    db: Session, *, company_id: uuid.UUID, settings: Settings
-) -> TelephonyConfigResponse:
-    row, cfg = _resolve_company_config(db, company_id=company_id, settings=settings)
-    exotel_creds_ok = bool(
+def _evaluate_exotel_readiness(
+    cfg: dict[str, Any], settings: Settings
+) -> dict[str, Any]:
+    creds_ok = bool(
         settings.exotel_account_sid.strip()
         and settings.exotel_api_key.strip()
         and settings.exotel_api_token.strip()
     )
-    caller_id_ok = bool(cfg["caller_id_number"])
+    caller_id_ok = bool(cfg.get("caller_id_number"))
     webhook_ok = bool(
         settings.exotel_webhook_hmac_secret.strip()
         or settings.exotel_webhook_token.strip()
         or settings.exotel_webhook_allowed_cidrs
     )
+    kyc_ok = bool(cfg.get("kyc_verified") or settings.exotel_kyc_verified)
+
+    if not cfg.get("recording_enabled"):
+        disclosure_ok = True
+    elif cfg.get("recording_notice_mode") == "EXOTEL_FLOW_GREETING":
+        disclosure_ok = bool(
+            settings.exotel_flow_url.strip()
+            or (settings.exotel_account_sid.strip() and (cfg.get("flow_app_id") or "").strip())
+        )
+    elif cfg.get("recording_notice_mode") == "EXOTEL_WAIT_URL":
+        disclosure_ok = bool(settings.exotel_wait_url.strip())
+    else:
+        disclosure_ok = False
+
+    reasons: list[str] = []
+    if not creds_ok:
+        reasons.append(
+            "Exotel Account SID, API Key, and API Token must be configured in backend environment variables."
+        )
+    if not caller_id_ok:
+        reasons.append("A verified Exotel ExoPhone virtual number (CallerId) is required.")
+    if not webhook_ok:
+        reasons.append(
+            "Webhook security (EXOTEL_WEBHOOK_TOKEN, HMAC secret, or allowlisted CIDRs) is not configured."
+        )
+    if not kyc_ok:
+        reasons.append("Exotel entity KYC verification must be confirmed before live production calling.")
+    if cfg.get("recording_enabled") and not disclosure_ok:
+        reasons.append(
+            "Real recorded Exotel calls require EXOTEL_FLOW_GREETING (App Bazaar flow ID/URL) or "
+            "EXOTEL_WAIT_URL. Salesperson in-app acknowledgement alone is not proof of customer notification."
+        )
+
+    ready = creds_ok and caller_id_ok and webhook_ok and kyc_ok and disclosure_ok
+    return {
+        "creds_ok": creds_ok,
+        "caller_id_ok": caller_id_ok,
+        "webhook_ok": webhook_ok,
+        "disclosure_ok": disclosure_ok,
+        "kyc_ok": kyc_ok,
+        "ready": ready,
+        "reasons": reasons,
+    }
+
+
+def _compute_employee_phone_readiness(
+    db: Session, *, company_id: uuid.UUID
+) -> list[EmployeePhoneReadinessItem]:
+    users = db.scalars(
+        select(User)
+        .options(joinedload(User.role), joinedload(User.profile))
+        .join(Role, Role.id == User.role_id)
+        .where(
+            User.company_id == company_id,
+            User.is_active.is_(True),
+            User.status == "ACTIVE",
+        )
+        .order_by(User.created_at.asc())
+    ).all()
+    items: list[EmployeePhoneReadinessItem] = []
+    for u in users:
+        raw_phone = u.profile.phone if u.profile else None
+        full_name = (u.profile.full_name if u.profile else None) or u.email
+        valid = False
+        reason: str | None = None
+        if not raw_phone or not raw_phone.strip():
+            reason = "No mobile phone registered on employee profile."
+        else:
+            try:
+                normalize_phone_e164(raw_phone, field_label="Employee mobile")
+                valid = True
+            except HTTPException as exc:
+                reason = str(exc.detail)
+        items.append(
+            EmployeePhoneReadinessItem(
+                user_id=u.id,
+                full_name=full_name,
+                email=u.email,
+                role=u.role.name,
+                phone=raw_phone,
+                valid=valid,
+                reason=reason,
+            )
+        )
+    return items
+
+
+def get_telephony_config_response(
+    db: Session, *, company_id: uuid.UUID, settings: Settings
+) -> TelephonyConfigResponse:
+    row, cfg = _resolve_company_config(db, company_id=company_id, settings=settings)
+    readiness = _evaluate_exotel_readiness(cfg, settings)
     limitations = [
         "Direct Exotel Calls/connect bridges two PSTN numbers; simultaneous dual-party IVR disclosure before bridging requires configuring an Exotel App Bazaar Flow greeting (EXOTEL_FLOW_GREETING) or WaitUrl prompt.",
         "Exotel Trial accounts restrict outbound calls to up to 10 verified phone numbers; production calling requires Indian business KYC and a provisioned ExoPhone virtual number.",
@@ -382,6 +485,7 @@ def get_telephony_config_response(
         provider_name=cfg["provider_name"],
         is_enabled=cfg["is_enabled"],
         is_simulation_mode=cfg["provider_name"] == "MOCK",
+        kyc_verified=readiness["kyc_ok"],
         caller_id_number=cfg["caller_id_number"],
         account_sid_ref=cfg["account_sid_ref"],
         exotel_subdomain=cfg["exotel_subdomain"],
@@ -391,10 +495,16 @@ def get_telephony_config_response(
         recording_notice_mode=cfg["recording_notice_mode"],
         recording_notice_text=cfg["recording_notice_text"],
         retention_days=cfg["retention_days"],
-        exotel_credentials_configured=exotel_creds_ok,
-        exotel_caller_id_configured=caller_id_ok,
-        webhook_security_configured=webhook_ok,
+        exotel_credentials_configured=readiness["creds_ok"],
+        exotel_caller_id_configured=readiness["caller_id_ok"],
+        webhook_security_configured=readiness["webhook_ok"],
+        provider_disclosure_configured=readiness["disclosure_ok"],
+        exotel_ready_for_production=readiness["ready"],
+        blocking_reasons=readiness["reasons"],
         provider_notice_limitations=limitations,
+        employee_phone_readiness=_compute_employee_phone_readiness(
+            db, company_id=company_id
+        ),
         updated_at=row.updated_at if row else None,
     )
 
@@ -421,6 +531,23 @@ def upsert_telephony_config(
             payload.caller_id_number, field_label="ExoPhone CallerId"
         )
 
+    candidate_cfg = {
+        "provider_name": payload.provider_name,
+        "is_enabled": payload.is_enabled,
+        "kyc_verified": payload.kyc_verified,
+        "caller_id_number": caller_id_clean or settings.exotel_caller_id.strip() or None,
+        "flow_app_id": payload.flow_app_id.strip() if payload.flow_app_id else None,
+        "recording_enabled": payload.recording_enabled,
+        "recording_notice_mode": payload.recording_notice_mode,
+    }
+    if payload.provider_name == "EXOTEL" and payload.is_enabled:
+        readiness = _evaluate_exotel_readiness(candidate_cfg, settings)
+        if not readiness["ready"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot enable production Exotel calling yet: " + " ".join(readiness["reasons"]),
+            )
+
     row = repository.get_provider_config(db, company_id=admin_user.company_id)
     if row is None:
         row = TelephonyProviderConfig(company_id=admin_user.company_id)
@@ -428,6 +555,7 @@ def upsert_telephony_config(
 
     row.provider_name = payload.provider_name
     row.is_enabled = payload.is_enabled
+    row.kyc_verified = payload.kyc_verified
     row.caller_id_number = caller_id_clean
     row.account_sid_ref = payload.account_sid_ref.strip() if payload.account_sid_ref else None
     row.exotel_subdomain = subdomain
@@ -452,6 +580,7 @@ def upsert_telephony_config(
         details={
             "provider_name": row.provider_name,
             "is_enabled": row.is_enabled,
+            "kyc_verified": row.kyc_verified,
             "recording_enabled": row.recording_enabled,
             "recording_channels": row.recording_channels,
             "recording_notice_mode": row.recording_notice_mode,
@@ -735,7 +864,7 @@ def initiate_business_call(
         customer.primary_phone, field_label="Customer primary"
     )
 
-    # 7. Require explicit salesperson recording notice acknowledgement when recording is enabled
+    # 7. Require explicit salesperson recording notice acknowledgement & production disclosure readiness
     if cfg["recording_enabled"] and not payload.recording_notice_acknowledged:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -744,6 +873,21 @@ def initiate_business_call(
                 "initiating a recorded call."
             ),
         )
+
+    consent_status, wait_url, flow_url = _resolve_consent_notice_and_flow(cfg, settings)
+    if cfg["provider_name"] == "EXOTEL":
+        readiness = _evaluate_exotel_readiness(cfg, settings)
+        if not readiness["ready"] or (
+            cfg["recording_enabled"] and consent_status != "PROVIDER_PROMPT_CONFIGURED"
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Production Exotel calling requires verified KYC, credentials, and "
+                    "provider-level recording disclosure flow configuration. Salesperson "
+                    "acknowledgement alone is not proof of customer notification."
+                ),
+            )
 
     # 8. Rapid active-call duplicate guard (when no idempotency_key was reused)
     active_dup = repository.find_recent_active_duplicate(
@@ -763,7 +907,6 @@ def initiate_business_call(
         rate_key, window_seconds=settings.call_initiation_rate_limit_window_seconds
     )
 
-    consent_status, wait_url, flow_url = _resolve_consent_notice_and_flow(cfg, settings)
     now = utc_now()
     call_id = uuid.uuid4()
     provider_name = cfg["provider_name"]
@@ -1351,7 +1494,11 @@ def list_calls_paginated(
     employee_id: uuid.UUID | None = None,
     customer_id: uuid.UUID | None = None,
     status_filter: str | None = None,
+    recording_status: str | None = None,
     is_simulated: bool | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    search: str | None = None,
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[BusinessCallResponse], int]:
@@ -1361,7 +1508,11 @@ def list_calls_paginated(
         employee_id=employee_id,
         customer_id=customer_id,
         status_filter=status_filter,
+        recording_status=recording_status,
         is_simulated=is_simulated,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
         page=page,
         page_size=page_size,
     )
@@ -1378,6 +1529,49 @@ def list_calls_paginated(
         for row in rows
     ]
     return items, total
+
+
+def get_calling_summary(
+    db: Session,
+    *,
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID | None = None,
+    customer_id: uuid.UUID | None = None,
+    status_filter: str | None = None,
+    recording_status: str | None = None,
+    is_simulated: bool | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    search: str | None = None,
+) -> CallingSummaryResponse:
+    totals, breakdown = repository.get_calling_summary(
+        db,
+        company_id=company_id,
+        employee_id=employee_id,
+        customer_id=customer_id,
+        status_filter=status_filter,
+        recording_status=recording_status,
+        is_simulated=is_simulated,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+    )
+    return CallingSummaryResponse(
+        total_calls=totals["total_calls"],
+        connected_calls=totals["connected_calls"],
+        failed_and_unanswered_calls=totals["failed_and_unanswered_calls"],
+        total_conversation_duration_seconds=totals[
+            "total_conversation_duration_seconds"
+        ],
+        total_duration_seconds=totals["total_duration_seconds"],
+        available_recordings=totals["available_recordings"],
+        failed_recording_downloads=totals["failed_recording_downloads"],
+        simulated_calls=totals["simulated_calls"],
+        real_calls=totals["real_calls"],
+        employee_breakdown=[
+            EmployeeCallingSummaryItem(**row) for row in breakdown
+        ],
+    )
 
 
 def get_recording_metadata_for_admin(

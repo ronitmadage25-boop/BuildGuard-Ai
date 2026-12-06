@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     exotel_webhook_hmac_secret: str = ""
     exotel_webhook_allowed_cidrs: list[str] = []
     exotel_request_timeout_seconds: float = 10.0
+    exotel_kyc_verified: bool = False
 
     call_initiation_rate_limit_attempts: int = 10
     call_initiation_rate_limit_window_seconds: int = 60

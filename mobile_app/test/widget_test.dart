@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -10,6 +12,8 @@ import 'package:mobile_app/core/models/auth_models.dart';
 import 'package:mobile_app/core/network/api_client.dart';
 import 'package:mobile_app/core/storage/secure_session_storage.dart';
 import 'package:mobile_app/features/auth/auth_controller.dart';
+import 'package:mobile_app/features/calling/presentation/admin_audio_player_card.dart';
+import 'package:mobile_app/features/calling/presentation/admin_calling_screens.dart';
 import 'package:mobile_app/main.dart';
 
 class InMemorySessionStorage implements SessionStorage {
@@ -96,6 +100,59 @@ Map<String, dynamic> _salesStatsJson() => {
       'booked_property_value_inr': '0.00',
       'collected_revenue_inr': '0.00',
     };
+
+class FakeCallingAudioEngine implements CallingAudioEngine {
+  final _posCtrl = StreamController<Duration>.broadcast();
+  final _durCtrl = StreamController<Duration>.broadcast();
+  final _playCtrl = StreamController<bool>.broadcast();
+  bool loaded = false;
+  bool playing = false;
+  double speed = 1.0;
+
+  @override
+  Stream<Duration> get onPositionChanged => _posCtrl.stream;
+
+  @override
+  Stream<Duration> get onDurationChanged => _durCtrl.stream;
+
+  @override
+  Stream<bool> get onPlayingChanged => _playCtrl.stream;
+
+  @override
+  Future<void> loadBytes(Uint8List bytes, {String? mimeType}) async {
+    loaded = bytes.isNotEmpty;
+    _durCtrl.add(const Duration(seconds: 8));
+  }
+
+  @override
+  Future<void> play() async {
+    playing = true;
+    _playCtrl.add(true);
+  }
+
+  @override
+  Future<void> pause() async {
+    playing = false;
+    _playCtrl.add(false);
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    _posCtrl.add(position);
+  }
+
+  @override
+  Future<void> setSpeed(double rate) async {
+    speed = rate;
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _posCtrl.close();
+    await _durCtrl.close();
+    await _playCtrl.close();
+  }
+}
 
 void main() {
   setUpAll(() {
@@ -335,7 +392,7 @@ void main() {
   );
 
   testWidgets(
-    'Salesperson login shows CRM stats, read-only inventory, bookings & honest Calling placeholder',
+    'Salesperson login shows CRM stats, read-only inventory, bookings & Business Calling Click-to-Call flow',
     (WidgetTester tester) async {
       final storage = InMemorySessionStorage();
       final salesUser = _userJson(
@@ -344,6 +401,7 @@ void main() {
         role: 'SALESPERSON',
         fullName: 'Priya Kulkarni',
       );
+      bool callCompleted = false;
 
       final mockClient = MockClient((request) async {
         final path = request.url.path;
@@ -421,6 +479,133 @@ void main() {
             200,
           );
         }
+        if (path == '/api/v1/calling/eligibility') {
+          return http.Response(
+            jsonEncode({
+              'eligible': true,
+              'network_authorized': true,
+              'verified_client_ip': '203.0.113.10',
+              'matched_network_label': 'Baner Office Fiber',
+              'forwarded_header_ignored': false,
+              'employee_phone_configured': true,
+              'customer_checked': true,
+              'customer_eligible': true,
+              'provider_name': 'MOCK',
+              'is_simulation_mode': true,
+              'calling_enabled': true,
+              'recording_notice_required': true,
+              'recording_notice_text':
+                  'This business call is recorded for quality and pricing accuracy.',
+              'consent_notice_mode': 'IN_APP_ONLY',
+              'network_scope_note': 'Enforced at call initiation.',
+              'reasons': [],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/customers') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'cust-1',
+                  'full_name': 'Rohan Kapoor',
+                  'primary_phone': '+919820022222',
+                  'budget_max': '6000000.00',
+                  'preferred_property_type': '2 BHK',
+                  'source': 'WALK_IN',
+                  'contact_consent': true,
+                  'preferred_channel': 'PHONE',
+                }
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 100,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/leads') {
+          return http.Response(
+            jsonEncode({'items': [], 'total': 0, 'page': 1, 'page_size': 100}),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/calls' && request.method == 'POST') {
+          return http.Response(
+            jsonEncode({
+              'id': 'call-1',
+              'company_id': 'comp-1',
+              'employee_id': 'u-sales',
+              'employee_name': 'Priya Kulkarni',
+              'customer_id': 'cust-1',
+              'customer_name': 'Rohan Kapoor',
+              'lead_id': null,
+              'provider_name': 'MOCK',
+              'is_simulated': true,
+              'provider_call_sid': 'mock_call_1',
+              'from_number_masked': '+91******1111',
+              'to_number_masked': '+91******2222',
+              'caller_id_number': '+910000000000',
+              'direction': 'OUTBOUND_BRIDGE',
+              'status': 'INITIATED',
+              'recording_status': 'PENDING',
+              'consent_notice_status': 'IN_APP_ACKNOWLEDGED',
+              'consent_notice_text': 'Notice acknowledged.',
+              'verified_client_ip': '203.0.113.10',
+              'network_verification_status': 'VERIFIED_OFFICE_IP',
+              'deduplicated': false,
+              'simulation_disclaimer': 'Simulated mock call - no PSTN call placed.',
+              'initiated_at': '2026-12-06T12:00:00Z',
+              'created_at': '2026-12-06T12:00:00Z',
+              'events': [],
+              'recording': null,
+            }),
+            201,
+          );
+        }
+        if (path == '/api/v1/calling/calls/call-1/sync' ||
+            path == '/api/v1/calling/calls/call-1') {
+          if (path.endsWith('/sync')) callCompleted = true;
+          return http.Response(
+            jsonEncode({
+              'id': 'call-1',
+              'company_id': 'comp-1',
+              'employee_id': 'u-sales',
+              'employee_name': 'Priya Kulkarni',
+              'customer_id': 'cust-1',
+              'customer_name': 'Rohan Kapoor',
+              'lead_id': null,
+              'provider_name': 'MOCK',
+              'is_simulated': true,
+              'provider_call_sid': 'mock_call_1',
+              'from_number_masked': '+91******1111',
+              'to_number_masked': '+91******2222',
+              'caller_id_number': '+910000000000',
+              'direction': 'OUTBOUND_BRIDGE',
+              'status': callCompleted ? 'COMPLETED' : 'INITIATED',
+              'recording_status': callCompleted ? 'STORED' : 'PENDING',
+              'consent_notice_status': 'IN_APP_ACKNOWLEDGED',
+              'verified_client_ip': '203.0.113.10',
+              'network_verification_status': 'VERIFIED_OFFICE_IP',
+              'duration_seconds': callCompleted ? 12 : null,
+              'conversation_duration_seconds': callCompleted ? 8 : null,
+              'deduplicated': false,
+              'simulation_disclaimer': 'Simulated mock call - no PSTN call placed.',
+              'initiated_at': '2026-12-06T12:00:00Z',
+              'created_at': '2026-12-06T12:00:00Z',
+              'events': [],
+              'recording': null,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/calls/my') {
+          return http.Response(
+            jsonEncode({'items': [], 'total': 0, 'page': 1, 'page_size': 50}),
+            200,
+          );
+        }
         return http.Response('{}', 404);
       });
 
@@ -461,7 +646,7 @@ void main() {
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // Open vertical More menu -> Business Calling honest placeholder
+      // Open vertical More menu -> Business Calling Click-to-Call flow
       await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
       expect(find.text('Construction Updates'), findsOneWidget);
@@ -471,11 +656,37 @@ void main() {
       await tester.tap(find.text('Business Calling'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Office Network Gatekeeper Inactive'), findsOneWidget);
-      expect(
-        find.text('Business Calling Unavailable (Phase 5)'),
-        findsOneWidget,
+      expect(find.text('Simulation Mode (MOCK Provider)'), findsOneWidget);
+      expect(find.text('Rohan Kapoor'), findsOneWidget);
+
+      await tester.tap(find.text('Call Customer').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm Business Call'), findsOneWidget);
+      expect(find.text('How Click-to-Call Connects'), findsOneWidget);
+
+      // Acknowledge recording disclosure & start call
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Call Customer'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Business Call Progress'), findsOneWidget);
+      expect(find.text('Native Cellular Call Handling'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Complete (Mock)'),
+        150,
+        scrollable: find.byType(Scrollable).last,
       );
+      await tester.pumpAndSettle();
+      expect(find.text('Complete (Mock)'), findsOneWidget);
+
+      await tester.tap(find.text('Complete (Mock)'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, 500));
+      await tester.pumpAndSettle();
+      expect(find.text('Completed'), findsWidgets);
     },
   );
 
@@ -536,14 +747,21 @@ void main() {
     expect(find.text('Employees'), findsOneWidget);
     expect(find.text('Projects'), findsOneWidget);
     expect(find.text('Construction Progress'), findsOneWidget);
+    expect(find.text('Calls and Recordings'), findsOneWidget);
+    expect(find.text('Calling Settings'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Notifications and Alerts'),
+      150,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('Notifications and Alerts'), findsOneWidget);
-    expect(find.text('Profile and Settings'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Profile and Settings'),
       150,
       scrollable: find.byType(Scrollable).last,
     );
+    expect(find.text('Profile and Settings'), findsOneWidget);
     await tester.tap(find.text('Profile and Settings'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
@@ -803,6 +1021,326 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Revoke Link').last);
       await tester.pumpAndSettle();
       expect(revoked, isTrue);
+    },
+  );
+
+  testWidgets(
+    'Salesperson outside office network is blocked clearly without native dialer launch',
+    (WidgetTester tester) async {
+      final storage = InMemorySessionStorage();
+      final salesUser = _userJson(
+        id: 'u-sales',
+        email: 'sales@skyline.in',
+        role: 'SALESPERSON',
+        fullName: 'Priya Kulkarni',
+      );
+      await storage.writeTokens(
+        const AuthTokens(accessToken: 'acc-sales', refreshToken: 'ref-sales'),
+      );
+
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/auth/me') {
+          return http.Response(jsonEncode(salesUser), 200);
+        }
+        if (path == '/api/v1/dashboard/salesperson') {
+          return http.Response(jsonEncode(_salesStatsJson()), 200);
+        }
+        if (path == '/api/v1/calling/eligibility') {
+          return http.Response(
+            jsonEncode({
+              'eligible': false,
+              'network_authorized': false,
+              'verified_client_ip': '198.51.100.77',
+              'forwarded_header_ignored': true,
+              'employee_phone_configured': true,
+              'customer_checked': true,
+              'customer_eligible': true,
+              'provider_name': 'MOCK',
+              'is_simulation_mode': true,
+              'calling_enabled': true,
+              'recording_notice_required': true,
+              'recording_notice_text': 'Notice',
+              'consent_notice_mode': 'IN_APP_ONLY',
+              'network_scope_note': 'CRM remains usable on mobile data.',
+              'reasons': [
+                'Current request IP is not within any active authorized office network CIDR.'
+              ],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/customers') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'cust-1',
+                  'full_name': 'Rohan Kapoor',
+                  'primary_phone': '+919820022222',
+                  'contact_consent': true,
+                  'preferred_channel': 'PHONE',
+                  'source': 'WALK_IN',
+                }
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 100,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/leads') {
+          return http.Response(
+            jsonEncode({'items': [], 'total': 0, 'page': 1, 'page_size': 100}),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      final apiClient = ApiClient(
+        storage: storage,
+        httpClient: mockClient,
+        baseUrl: 'http://10.0.2.2:8000',
+      );
+      final auth = AuthController(storage: storage, apiClient: apiClient);
+      await auth.restoreSession();
+
+      await tester.pumpWidget(BuildGuardApp(authController: auth));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Business Calling'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Outside Authorized Office Network'), findsOneWidget);
+      await tester.tap(find.text('Call Customer').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Business Calling Blocked'), findsOneWidget);
+      expect(find.text('Unauthorized Office Network'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Admin Calls Dashboard & Secure Audio Player load metrics, play bytes, and respect Bearer auth',
+    (WidgetTester tester) async {
+      final storage = InMemorySessionStorage();
+      await storage.writeTokens(
+        const AuthTokens(accessToken: 'acc-admin', refreshToken: 'ref-admin'),
+      );
+      String? capturedAudioAuth;
+      final fakeAudio = FakeCallingAudioEngine();
+
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/calling/summary') {
+          return http.Response(
+            jsonEncode({
+              'total_calls': 1,
+              'connected_calls': 1,
+              'failed_and_unanswered_calls': 0,
+              'total_conversation_duration_seconds': 8,
+              'total_duration_seconds': 12,
+              'available_recordings': 1,
+              'failed_recording_downloads': 0,
+              'simulated_calls': 1,
+              'real_calls': 0,
+              'employee_breakdown': [
+                {
+                  'employee_id': 'u-sales',
+                  'employee_name': 'Priya Kulkarni',
+                  'total_calls': 1,
+                  'connected_calls': 1,
+                  'failed_or_unanswered': 0,
+                  'total_conversation_duration_seconds': 8,
+                  'available_recordings': 1,
+                }
+              ],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/calls') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'call-1',
+                  'company_id': 'comp-1',
+                  'employee_id': 'u-sales',
+                  'employee_name': 'Priya Kulkarni',
+                  'customer_id': 'cust-1',
+                  'customer_name': 'Rohan Kapoor',
+                  'lead_id': null,
+                  'provider_name': 'MOCK',
+                  'is_simulated': true,
+                  'provider_call_sid': 'mock_call_1',
+                  'from_number_masked': '+91******1111',
+                  'to_number_masked': '+91******2222',
+                  'caller_id_number': '+910000000000',
+                  'direction': 'OUTBOUND_BRIDGE',
+                  'status': 'COMPLETED',
+                  'recording_status': 'STORED',
+                  'consent_notice_status': 'IN_APP_ACKNOWLEDGED',
+                  'verified_client_ip': '203.0.113.10',
+                  'network_verification_status': 'VERIFIED_OFFICE_IP',
+                  'duration_seconds': 12,
+                  'conversation_duration_seconds': 8,
+                  'deduplicated': false,
+                  'simulation_disclaimer': 'Simulated mock call.',
+                  'initiated_at': '2026-12-06T12:00:00Z',
+                  'created_at': '2026-12-06T12:00:00Z',
+                  'events': [],
+                  'recording': null,
+                }
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 50,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/calls/call-1') {
+          return http.Response(
+            jsonEncode({
+              'id': 'call-1',
+              'company_id': 'comp-1',
+              'employee_id': 'u-sales',
+              'employee_name': 'Priya Kulkarni',
+              'customer_id': 'cust-1',
+              'customer_name': 'Rohan Kapoor',
+              'lead_id': null,
+              'provider_name': 'MOCK',
+              'is_simulated': true,
+              'provider_call_sid': 'mock_call_1',
+              'from_number_masked': '+91******1111',
+              'to_number_masked': '+91******2222',
+              'caller_id_number': '+910000000000',
+              'direction': 'OUTBOUND_BRIDGE',
+              'status': 'COMPLETED',
+              'recording_status': 'STORED',
+              'consent_notice_status': 'IN_APP_ACKNOWLEDGED',
+              'verified_client_ip': '203.0.113.10',
+              'network_verification_status': 'VERIFIED_OFFICE_IP',
+              'duration_seconds': 12,
+              'conversation_duration_seconds': 8,
+              'deduplicated': false,
+              'simulation_disclaimer': 'Simulated mock call.',
+              'initiated_at': '2026-12-06T12:00:00Z',
+              'created_at': '2026-12-06T12:00:00Z',
+              'events': [
+                {
+                  'id': 'ev-1',
+                  'event_source': 'MOCK_SIMULATION',
+                  'normalized_status': 'COMPLETED',
+                  'sequence_applied': true,
+                  'created_at': '2026-12-06T12:00:12Z',
+                }
+              ],
+              'recording': {
+                'id': 'rec-1',
+                'business_call_id': 'call-1',
+                'storage_backend': 'local',
+                'mime_type': 'audio/wav',
+                'size_bytes': 8044,
+                'sha256_checksum': 'abc123',
+                'duration_seconds': 8,
+                'recording_channels': 'dual',
+                'status': 'AVAILABLE',
+                'download_attempts': 1,
+                'transcription_status': 'PENDING_PHASE_6',
+                'ai_analysis_status': 'PENDING_PHASE_6',
+              },
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/calls/call-1/recording/stream') {
+          capturedAudioAuth = request.headers['authorization'];
+          return http.Response.bytes(
+            Uint8List.fromList([82, 73, 70, 70, 0, 0, 0, 0, 87, 65, 86, 69]),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/config') {
+          return http.Response(
+            jsonEncode({
+              'company_id': 'comp-1',
+              'provider_name': 'MOCK',
+              'is_enabled': true,
+              'is_simulation_mode': true,
+              'kyc_verified': false,
+              'exotel_subdomain': 'api.in.exotel.com',
+              'recording_enabled': true,
+              'recording_channels': 'dual',
+              'recording_notice_mode': 'IN_APP_ONLY',
+              'recording_notice_text': 'Notice',
+              'retention_days': 180,
+              'exotel_credentials_configured': false,
+              'exotel_caller_id_configured': false,
+              'webhook_security_configured': false,
+              'provider_disclosure_configured': false,
+              'exotel_ready_for_production': false,
+              'blocking_reasons': ['Configure KYC'],
+              'provider_notice_limitations': [],
+              'employee_phone_readiness': [],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/employees') {
+          return http.Response('[]', 200);
+        }
+        return http.Response('{}', 404);
+      });
+
+      final apiClient = ApiClient(
+        storage: storage,
+        httpClient: mockClient,
+        baseUrl: 'http://10.0.2.2:8000',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AdminCallsDashboardScreen(
+              api: apiClient,
+              audioEngineFactory: () => fakeAudio,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Simulation Mode (MOCK Provider)'), findsOneWidget);
+      expect(find.text('Total Calls'), findsOneWidget);
+      expect(find.text('Priya Kulkarni'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.textContaining('Rohan Kapoor'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.textContaining('Rohan Kapoor'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Call Recording'), findsOneWidget);
+      await tester.tap(find.text('Play'));
+      await tester.pumpAndSettle();
+
+      expect(capturedAudioAuth, 'Bearer acc-admin');
+      expect(fakeAudio.loaded, isTrue);
+      expect(fakeAudio.playing, isTrue);
+
+      await tester.tap(find.text('Pause'));
+      await tester.pumpAndSettle();
+      expect(fakeAudio.playing, isFalse);
+
+      await fakeAudio.dispose();
     },
   );
 }

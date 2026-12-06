@@ -2,11 +2,13 @@ import type {
   ApprovalStatus,
   AvailabilityStatus,
   BookingStatus,
+  CallStatus,
   ConstructionStatus,
   LeadPriority,
   LeadStatus,
   MilestoneStatus,
   ProjectStatus,
+  RecordingStatus,
 } from '../types/api'
 
 export type BadgeTone = 'success' | 'warning' | 'error' | 'primary' | 'navy' | 'neutral'
@@ -203,4 +205,48 @@ export const MILESTONE_STATUS_META: Record<MilestoneStatus, { label: string; ton
   IN_PROGRESS: { label: 'In Progress', tone: 'primary' },
   COMPLETED: { label: 'Completed', tone: 'success' },
   DELAYED: { label: 'Delayed', tone: 'error' },
+}
+
+export const CALL_STATUS_META: Record<CallStatus, { label: string; tone: BadgeTone }> = {
+  INITIATED: { label: 'Initiated', tone: 'primary' },
+  QUEUED: { label: 'Queued', tone: 'primary' },
+  RINGING: { label: 'Ringing', tone: 'warning' },
+  SALESPERSON_ANSWERED: { label: 'Employee Picked Up', tone: 'primary' },
+  IN_PROGRESS: { label: 'Connected', tone: 'primary' },
+  COMPLETED: { label: 'Completed', tone: 'success' },
+  BUSY: { label: 'Busy', tone: 'warning' },
+  NO_ANSWER: { label: 'No Answer', tone: 'warning' },
+  FAILED: { label: 'Failed', tone: 'error' },
+  CANCELED: { label: 'Canceled', tone: 'neutral' },
+}
+
+export const RECORDING_STATUS_META: Record<RecordingStatus, { label: string; tone: BadgeTone }> = {
+  NONE: { label: 'Not Recorded', tone: 'neutral' },
+  PENDING: { label: 'Pending', tone: 'neutral' },
+  PROVIDER_READY: { label: 'Ready to Fetch', tone: 'primary' },
+  DOWNLOADING: { label: 'Downloading', tone: 'primary' },
+  STORED: { label: 'Available', tone: 'success' },
+  FAILED_DOWNLOAD: { label: 'Download Failed', tone: 'error' },
+  DELETED: { label: 'Deleted', tone: 'neutral' },
+}
+
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || seconds < 0) return '00:00'
+  const total = Math.floor(seconds)
+  const hrs = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  const mm = String(mins).padStart(2, '0')
+  const ss = String(secs).padStart(2, '0')
+  if (hrs > 0) {
+    return `${String(hrs).padStart(2, '0')}:${mm}:${ss}`
+  }
+  return `${mm}:${ss}`
+}
+
+export function formatBytes(bytes: number | null | undefined): string {
+  if (!bytes || bytes <= 0) return '—'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }

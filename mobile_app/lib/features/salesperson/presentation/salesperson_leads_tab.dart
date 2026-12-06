@@ -5,6 +5,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/app_widgets.dart';
+import '../../calling/calling_flow_helpers.dart';
 
 class SalespersonLeadsTab extends StatefulWidget {
   const SalespersonLeadsTab({super.key, required this.api});
@@ -435,6 +436,33 @@ class _SalesLeadDetailSheetState extends State<_SalesLeadDetailSheet> {
                     ),
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: lead.customer.contactConsent
+                    ? () => startVerifiedBusinessCallFlow(
+                          context,
+                          api: widget.api,
+                          customerId: lead.customer.id,
+                          customerName: lead.customer.fullName,
+                          customerPhone: lead.customer.primaryPhone,
+                          leadId: lead.id,
+                          propertyUnitId: lead.interestedUnitId,
+                          onCallCreated: () {
+                            _load();
+                            widget.onUpdated();
+                          },
+                        )
+                    : null,
+                icon: const Icon(Icons.phone_in_talk, size: 18),
+                label: Text(
+                  lead.customer.contactConsent
+                      ? 'Call Customer'
+                      : 'Contact Consent Disabled',
+                ),
               ),
             ),
             const SizedBox(height: 14),

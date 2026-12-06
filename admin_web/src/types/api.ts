@@ -549,3 +549,194 @@ export interface AuditLogItem {
   details: Record<string, unknown> | null
   created_at: string
 }
+
+// Phase 5: Business Calling, Office Networks & Recordings
+export type NetworkType = 'OFFICE_STATIC_IP' | 'OFFICE_CIDR' | 'CORPORATE_VPN'
+export type ProviderMode = 'MOCK' | 'EXOTEL'
+export type RecordingChannels = 'single' | 'dual'
+export type NoticeMode = 'IN_APP_ONLY' | 'EXOTEL_WAIT_URL' | 'EXOTEL_FLOW_GREETING'
+export type CallStatus =
+  | 'INITIATED'
+  | 'QUEUED'
+  | 'RINGING'
+  | 'SALESPERSON_ANSWERED'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+  | 'BUSY'
+  | 'NO_ANSWER'
+  | 'FAILED'
+  | 'CANCELED'
+export type RecordingStatus =
+  | 'NONE'
+  | 'PENDING'
+  | 'PROVIDER_READY'
+  | 'DOWNLOADING'
+  | 'STORED'
+  | 'FAILED_DOWNLOAD'
+  | 'DELETED'
+
+export interface OfficeNetworkItem {
+  id: string
+  company_id: string
+  label: string
+  cidr: string
+  network_type: NetworkType
+  notes: string | null
+  is_active: boolean
+  created_by_user_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface OfficeNetworkListResponse {
+  items: OfficeNetworkItem[]
+  your_detected_ip: string | null
+  your_network_authorized: boolean
+  matched_network_label: string | null
+  forwarded_header_ignored: boolean
+  ip_detection_note: string | null
+}
+
+export interface EmployeePhoneReadinessItem {
+  user_id: string
+  full_name: string
+  email: string
+  role: string
+  phone: string | null
+  valid: boolean
+  reason: string | null
+}
+
+export interface TelephonyConfigItem {
+  company_id: string
+  provider_name: ProviderMode
+  is_enabled: boolean
+  is_simulation_mode: boolean
+  kyc_verified: boolean
+  caller_id_number: string | null
+  account_sid_ref: string | null
+  exotel_subdomain: string
+  flow_app_id: string | null
+  recording_enabled: boolean
+  recording_channels: RecordingChannels
+  recording_notice_mode: NoticeMode
+  recording_notice_text: string
+  retention_days: number
+  exotel_credentials_configured: boolean
+  exotel_caller_id_configured: boolean
+  webhook_security_configured: boolean
+  provider_disclosure_configured: boolean
+  exotel_ready_for_production: boolean
+  blocking_reasons: string[]
+  provider_notice_limitations: string[]
+  employee_phone_readiness: EmployeePhoneReadinessItem[]
+  updated_at: string | null
+}
+
+export interface TelephonyConfigUpdatePayload {
+  provider_name: ProviderMode
+  is_enabled: boolean
+  kyc_verified: boolean
+  caller_id_number?: string | null
+  account_sid_ref?: string | null
+  exotel_subdomain?: string | null
+  flow_app_id?: string | null
+  recording_enabled: boolean
+  recording_channels: RecordingChannels
+  recording_notice_mode: NoticeMode
+  recording_notice_text: string
+  retention_days: number
+}
+
+export interface CallStatusEventItem {
+  id: string
+  event_source: string
+  normalized_status: CallStatus
+  raw_status: string | null
+  sequence_applied: boolean
+  event_timestamp: string | null
+  created_at: string
+}
+
+export interface CallRecordingSummaryItem {
+  id: string
+  business_call_id: string
+  storage_backend: string
+  mime_type: string | null
+  size_bytes: number | null
+  sha256_checksum: string | null
+  duration_seconds: number | null
+  recording_channels: RecordingChannels | null
+  status: 'PENDING' | 'AVAILABLE' | 'FAILED_DOWNLOAD' | 'DELETED'
+  download_attempts: number
+  last_error: string | null
+  retention_expires_at: string | null
+  deleted_at: string | null
+  deletion_reason: string | null
+  transcription_status: 'PENDING_PHASE_6' | 'NOT_APPLICABLE'
+  ai_analysis_status: 'PENDING_PHASE_6' | 'NOT_APPLICABLE'
+  created_at: string
+  updated_at: string
+}
+
+export interface BusinessCallItem {
+  id: string
+  company_id: string
+  employee_id: string
+  employee_name: string | null
+  customer_id: string
+  customer_name: string | null
+  lead_id: string | null
+  property_unit_id: string | null
+  idempotency_key: string | null
+  provider_name: ProviderMode
+  is_simulated: boolean
+  provider_call_sid: string | null
+  from_number_masked: string
+  to_number_masked: string
+  caller_id_number: string | null
+  direction: string
+  status: CallStatus
+  recording_status: RecordingStatus
+  consent_notice_status: string
+  consent_notice_text: string | null
+  salesperson_notice_acknowledged_at: string | null
+  verified_network_id: string | null
+  verified_client_ip: string | null
+  network_verification_status: string
+  provider_status_raw: string | null
+  failure_reason: string | null
+  duration_seconds: number | null
+  conversation_duration_seconds: number | null
+  deduplicated: boolean
+  simulation_disclaimer: string | null
+  initiated_at: string
+  answered_at: string | null
+  ended_at: string | null
+  created_at: string
+  events: CallStatusEventItem[]
+  recording: CallRecordingSummaryItem | null
+}
+
+export interface EmployeeCallingSummaryItem {
+  employee_id: string
+  employee_name: string
+  total_calls: number
+  connected_calls: number
+  failed_or_unanswered: number
+  total_conversation_duration_seconds: number
+  available_recordings: number
+}
+
+export interface CallingSummaryResponse {
+  total_calls: number
+  connected_calls: number
+  failed_and_unanswered_calls: number
+  total_conversation_duration_seconds: number
+  total_duration_seconds: number
+  available_recordings: number
+  failed_recording_downloads: number
+  simulated_calls: number
+  real_calls: number
+  employee_breakdown: EmployeeCallingSummaryItem[]
+}

@@ -1,0 +1,491 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/models/calling_models.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../shared/widgets/app_widgets.dart';
+
+class CallProgressScreen extends StatefulWidget {
+  const CallProgressScreen({
+    super.key,
+    required this.api,
+    required this.initialCall,
+    required this.customerName,
+    this.onRetryCall,
+  });
+
+  final ApiClient api;
+  final BusinessCallItem initialCall;
+  final String customerName;
+  final VoidCallback? onRetryCall;
+
+  @override
+  State<CallProgressScreen> createState() => _CallProgressScreenState();
+}
+
+class _CallProgressScreenState extends State<CallProgressScreen>
+    with WidgetsBindingObserver {
+  late BusinessCallItem _call;
+  Timer? _pollTimer;
+  bool _refreshing = false;
+  bool _syncing = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _call = widget.initialCall;
+    WidgetsBinding.instance.addObserver(this);
+    _startPollingIfActive();
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_call.isTerminal) {
+      _refreshCall();
+    }
+  }
+
+  void _startPollingIfActive() {
+    _pollTimer?.cancel();
+    if (_call.isTerminal) return;
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (mounted && !_call.isTerminal && !_refreshing) {
+        _refreshCall(silent: true);
+      }
+    });
+  }
+
+  Future<void> _refreshCall({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _refreshing = true;
+        _error = null;
+      });
+    }
+    try {
+      final latest = await widget.api.getBusinessCall(_call.id);
+      if (!mounted) return;
+      setState(() => _call = latest);
+      if (_call.isTerminal) {
+        _pollTimer?.cancel();
+      }
+    } on ApiException catch (err) {
+      if (mounted && !silent) setState(() => _error = err.message);
+    } catch (_) {
+      if (mounted && !silent) {
+        setState(() => _error = 'Unable to refresh live call status.');
+      }
+    } finally {
+      if (mounted && !silent) setState(() => _refreshing = false);
+    }
+  }
+
+  Future<void> _syncFromProvider() async {
+    setState(() {
+      _syncing = true;
+      _error = null;
+    });
+    try {
+      final synced = await widget.api.syncBusinessCall(_call.id);
+      if (!mounted) return;
+      setState(() => _call = synced);
+      if (_call.isTerminal) {
+        _pollTimer?.cancel();
+      }
+    } on ApiException catch (err) {
+      if (mounted) setState(() => _error = err.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Could not sync call status with provider.');
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
+
+  int _activeStepIndex(String status) {
+    return switch (status) {
+      'INITIATED' => 0,
+      'QUEUED' || 'RINGING' => 1,
+      'SALESPERSON_ANSWERED' => 2,
+      'IN_PROGRESS' => 3,
+      'COMPLETED' || 'BUSY' || 'NO_ANSWER' || 'FAILED' || 'CANCELED' => 4,
+      _ => 0,
+    };
+  }
+
+  BadgeTone _statusTone(String status) {
+    return switch (status) {
+      'COMPLETED' => BadgeTone.success,
+      'IN_PROGRESS' || 'INITIATED' || 'QUEUED' || 'SALESPERSON_ANSWERED' =>
+        BadgeTone.primary,
+      'RINGING' || 'BUSY' || 'NO_ANSWER' => BadgeTone.warning,
+      'FAILED' => BadgeTone.error,
+      _ => BadgeTone.neutral,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stepIdx = _activeStepIndex(_call.status);
+    final terminalLabel = _call.isTerminal
+        ? formatCallProgressLabel(_call.status)
+        : 'Call completion';
+
+    final steps = [
+      ('Initiating call', 'Submitting Click-to-Call request to backend'),
+      ('Waiting for salesperson pickup', 'Provider dials your registered phone first'),
+      ('Connecting customer', 'Bridging customer mobile after pickup'),
+      ('Connected', 'Cellular PSTN conversation active'),
+      (terminalLabel, 'Final status and recording synchronization'),
+    ];
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(title: const Text('Business Call Progress')),
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: () => _refreshCall(),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (_call.isSimulated) ...[
+                AppBanner(
+                  tone: BannerTone.warning,
+                  title: 'Simulation Mode (MOCK)',
+                  message: _call.simulationDisclaimer ??
+                      'Simulated call record — no PSTN cellular call was placed.',
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (_error != null) ...[
+                AppBanner(tone: BannerTone.error, message: _error!),
+                const SizedBox(height: 12),
+              ],
+              AppCard(
+                color: AppColors.midnightNavy,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        AppBadge(
+                          label: formatCallProgressLabel(_call.status),
+                          tone: _statusTone(_call.status),
+                        ),
+                        if (_call.isSimulated)
+                          const AppBadge(
+                            label: 'SIMULATED',
+                            tone: BadgeTone.warning,
+                          )
+                        else
+                          AppBadge(
+                            label: _call.providerName,
+                            tone: BadgeTone.primary,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      widget.customerName,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Customer: ${_call.toNumberMasked} · Your line: ${_call.fromNumberMasked}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: Color(0xFFCBD5E1),
+                      ),
+                    ),
+                    if (_call.callerIdNumber != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Business Caller ID: ${_call.callerIdNumber}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _metricPill(
+                            'Talk Duration',
+                            formatDurationSeconds(
+                              _call.conversationDurationSeconds ??
+                                  _call.durationSeconds,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _metricPill(
+                            'Recording',
+                            formatStatusLabel(_call.recordingStatus),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (_call.failureReason != null) ...[
+                AppBanner(
+                  tone: BannerTone.error,
+                  title: 'Call Failed',
+                  message: _call.failureReason!,
+                ),
+                const SizedBox(height: 12),
+              ],
+              AppBanner(
+                tone: BannerTone.info,
+                title: 'Native Cellular Call Handling',
+                message:
+                    'Answer the incoming bridged cellular call on your phone. Audio, mute, speaker, and hang-up controls remain in your native Phone application while this screen tracks backend status.',
+              ),
+              const SizedBox(height: 14),
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Call Lifecycle States',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryText,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    ...List.generate(steps.length, (idx) {
+                      final done =
+                          idx < stepIdx || (idx == stepIdx && _call.isTerminal);
+                      final current = idx == stepIdx && !_call.isTerminal;
+                      final item = steps[idx];
+                      return Padding(
+                        padding: EdgeInsets.only(
+                          bottom: idx == steps.length - 1 ? 0 : 12,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: done
+                                    ? AppColors.softSuccess
+                                    : current
+                                        ? AppColors.softBlue
+                                        : AppColors.background,
+                                border: Border.all(
+                                  color: done
+                                      ? AppColors.success
+                                      : current
+                                          ? AppColors.primaryBlue
+                                          : AppColors.border,
+                                ),
+                              ),
+                              child: Icon(
+                                done
+                                    ? Icons.check
+                                    : current
+                                        ? Icons.phone_forwarded
+                                        : Icons.circle_outlined,
+                                size: 14,
+                                color: done
+                                    ? AppColors.success
+                                    : current
+                                        ? AppColors.primaryBlue
+                                        : AppColors.secondaryText,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.$1,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: (current || done)
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: (current || done)
+                                          ? AppColors.primaryText
+                                          : AppColors.secondaryText,
+                                    ),
+                                  ),
+                                  Text(
+                                    item.$2,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.secondaryText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Timestamps & Verification',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _kv('Initiated', formatDateTime(_call.initiatedAt)),
+                    if (_call.answeredAt != null)
+                      _kv('Answered', formatDateTime(_call.answeredAt)),
+                    if (_call.endedAt != null)
+                      _kv('Ended', formatDateTime(_call.endedAt)),
+                    _kv(
+                      'Office IP',
+                      '${_call.verifiedClientIp ?? '—'} (${_call.networkVerificationStatus})',
+                    ),
+                    _kv(
+                      'Notice Status',
+                      formatStatusLabel(_call.consentNoticeStatus),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _refreshing ? null : () => _refreshCall(),
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: Text(_refreshing ? 'Refreshing...' : 'Refresh'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: _syncing ? null : _syncFromProvider,
+                      icon: const Icon(Icons.sync, size: 18),
+                      label: Text(
+                        _call.isSimulated && !_call.isTerminal
+                            ? (_syncing ? 'Simulating...' : 'Complete (Mock)')
+                            : (_syncing ? 'Syncing...' : 'Sync Status'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_call.isTerminal &&
+                  (_call.status == 'FAILED' ||
+                      _call.status == 'NO_ANSWER' ||
+                      _call.status == 'BUSY') &&
+                  widget.onRetryCall != null) ...[
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: widget.onRetryCall,
+                  icon: const Icon(Icons.phone_outlined, size: 18),
+                  label: const Text('Retry Call with Fresh Eligibility'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _metricPill(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E293B),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFF334155)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppColors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kv(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.secondaryText,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: AppColors.primaryText,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

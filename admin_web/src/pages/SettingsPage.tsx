@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { KeyRound, ShieldCheck } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { KeyRound, PhoneCall, ShieldCheck } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
 
 import { Button } from '../components/ui/Button'
 import { AlertBanner } from '../components/ui/Feedback'
@@ -146,6 +146,23 @@ export function SettingsPage() {
             Update Password
           </Button>
         </form>
+      </Card>
+
+      <Card className="lg:col-span-12 flex flex-wrap items-center justify-between gap-4 p-5">
+        <div className="flex items-center gap-3">
+          <PhoneCall className="h-5 w-5 text-[#2563EB]" />
+          <div>
+            <h3 className="text-sm font-semibold text-[#0F172A]">
+              Business Calling &amp; Office Network Settings
+            </h3>
+            <p className="text-xs text-[#64748B]">
+              Manage office public IP/CIDR rules, Exotel readiness, recording consent disclosure, and employee cellular numbers.
+            </p>
+          </div>
+        </div>
+        <Link to="/calling-settings">
+          <Button variant="outline">Open Calling Settings</Button>
+        </Link>
       </Card>
     </div>
   )

@@ -7,6 +7,7 @@ double parseDecimal(dynamic value) {
 String _formatIndianInt(int number) {
   final negative = number < 0;
   final digits = number.abs().toString();
+  
   if (digits.length <= 3) {
     return '${negative ? '-' : ''}$digits';
   }
@@ -118,4 +119,40 @@ String formatStatusLabel(String status) {
       .split('_')
       .map((s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}')
       .join(' ');
+}
+
+String formatDurationSeconds(int? seconds) {
+  if (seconds == null || seconds < 0) return '00:00';
+  final hrs = seconds ~/ 3600;
+  final mins = (seconds % 3600) ~/ 60;
+  final secs = seconds % 60;
+  final mm = mins.toString().padLeft(2, '0');
+  final ss = secs.toString().padLeft(2, '0');
+  if (hrs > 0) {
+    return '${hrs.toString().padLeft(2, '0')}:$mm:$ss';
+  }
+  return '$mm:$ss';
+}
+
+String formatCallProgressLabel(String status) {
+  return switch (status) {
+    'INITIATED' => 'Initiating call',
+    'QUEUED' => 'Waiting for salesperson pickup',
+    'RINGING' => 'Waiting / ringing',
+    'SALESPERSON_ANSWERED' => 'Connecting customer',
+    'IN_PROGRESS' => 'Connected',
+    'COMPLETED' => 'Completed',
+    'NO_ANSWER' => 'No answer',
+    'BUSY' => 'Busy',
+    'FAILED' => 'Failed',
+    'CANCELED' => 'Canceled',
+    _ => formatStatusLabel(status),
+  };
+}
+
+String formatBytesCompact(int? bytes) {
+  if (bytes == null || bytes <= 0) return '—';
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
 }

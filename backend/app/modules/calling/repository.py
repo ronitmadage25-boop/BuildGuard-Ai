@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.modules.calling.models import (
@@ -150,6 +151,55 @@ def get_status_event_by_key(
     )
 
 
+def _apply_call_filters(
+    stmt: Any,
+    *,
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID | None = None,
+    customer_id: uuid.UUID | None = None,
+    status_filter: str | None = None,
+    recording_status: str | None = None,
+    is_simulated: bool | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    search: str | None = None,
+):
+    stmt = stmt.where(BusinessCall.company_id == company_id)
+    if employee_id is not None:
+        stmt = stmt.where(BusinessCall.employee_id == employee_id)
+    if customer_id is not None:
+        stmt = stmt.where(BusinessCall.customer_id == customer_id)
+    if status_filter:
+        stmt = stmt.where(BusinessCall.status == status_filter.strip().upper())
+    if recording_status:
+        stmt = stmt.where(
+            BusinessCall.recording_status == recording_status.strip().upper()
+        )
+    if is_simulated is not None:
+        stmt = stmt.where(BusinessCall.is_simulated.is_(is_simulated))
+    if date_from is not None:
+        stmt = stmt.where(BusinessCall.initiated_at >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(BusinessCall.initiated_at <= date_to)
+    if search and search.strip():
+        pattern = f"%{search.strip()}%"
+        matching_cust_ids = select(Customer.id).where(
+            Customer.company_id == company_id,
+            or_(
+                Customer.full_name.ilike(pattern),
+                Customer.primary_phone.ilike(pattern),
+            ),
+        )
+        stmt = stmt.where(
+            or_(
+                BusinessCall.provider_call_sid.ilike(pattern),
+                BusinessCall.to_number.ilike(pattern),
+                BusinessCall.customer_id.in_(matching_cust_ids),
+            )
+        )
+    return stmt
+
+
 def list_business_calls(
     db: Session,
     *,
@@ -157,19 +207,26 @@ def list_business_calls(
     employee_id: uuid.UUID | None = None,
     customer_id: uuid.UUID | None = None,
     status_filter: str | None = None,
+    recording_status: str | None = None,
     is_simulated: bool | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    search: str | None = None,
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[BusinessCall], int]:
-    stmt = select(BusinessCall).where(BusinessCall.company_id == company_id)
-    if employee_id is not None:
-        stmt = stmt.where(BusinessCall.employee_id == employee_id)
-    if customer_id is not None:
-        stmt = stmt.where(BusinessCall.customer_id == customer_id)
-    if status_filter:
-        stmt = stmt.where(BusinessCall.status == status_filter.strip().upper())
-    if is_simulated is not None:
-        stmt = stmt.where(BusinessCall.is_simulated.is_(is_simulated))
+    stmt = _apply_call_filters(
+        select(BusinessCall),
+        company_id=company_id,
+        employee_id=employee_id,
+        customer_id=customer_id,
+        status_filter=status_filter,
+        recording_status=recording_status,
+        is_simulated=is_simulated,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+    )
 
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = list(
@@ -183,6 +240,157 @@ def list_business_calls(
         .all()
     )
     return rows, total
+
+
+def get_calling_summary(
+    db: Session,
+    *,
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID | None = None,
+    customer_id: uuid.UUID | None = None,
+    status_filter: str | None = None,
+    recording_status: str | None = None,
+    is_simulated: bool | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    search: str | None = None,
+) -> tuple[dict[str, int], list[dict[str, object]]]:
+    """Compute exact aggregate calling metrics across all matching PostgreSQL records."""
+    agg_stmt = _apply_call_filters(
+        select(
+            func.count(BusinessCall.id).label("total_calls"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (BusinessCall.status.in_(("COMPLETED", "IN_PROGRESS")), 1),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("connected_calls"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            BusinessCall.status.in_(
+                                ("FAILED", "NO_ANSWER", "BUSY", "CANCELED")
+                            ),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("failed_and_unanswered_calls"),
+            func.coalesce(
+                func.sum(BusinessCall.conversation_duration_seconds), 0
+            ).label("total_conversation_duration_seconds"),
+            func.coalesce(func.sum(BusinessCall.duration_seconds), 0).label(
+                "total_duration_seconds"
+            ),
+            func.coalesce(
+                func.sum(
+                    case((BusinessCall.recording_status == "STORED", 1), else_=0)
+                ),
+                0,
+            ).label("available_recordings"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (BusinessCall.recording_status == "FAILED_DOWNLOAD", 1),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("failed_recording_downloads"),
+            func.coalesce(
+                func.sum(case((BusinessCall.is_simulated.is_(True), 1), else_=0)), 0
+            ).label("simulated_calls"),
+            func.coalesce(
+                func.sum(case((BusinessCall.is_simulated.is_(False), 1), else_=0)), 0
+            ).label("real_calls"),
+        ),
+        company_id=company_id,
+        employee_id=employee_id,
+        customer_id=customer_id,
+        status_filter=status_filter,
+        recording_status=recording_status,
+        is_simulated=is_simulated,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+    )
+    totals_row = db.execute(agg_stmt).mappings().one()
+    totals = {k: int(v or 0) for k, v in totals_row.items()}
+
+    emp_stmt = _apply_call_filters(
+        select(
+            BusinessCall.employee_id,
+            func.coalesce(EmployeeProfile.full_name, User.email).label("employee_name"),
+            func.count(BusinessCall.id).label("total_calls"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (BusinessCall.status.in_(("COMPLETED", "IN_PROGRESS")), 1),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("connected_calls"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (
+                            BusinessCall.status.in_(
+                                ("FAILED", "NO_ANSWER", "BUSY", "CANCELED")
+                            ),
+                            1,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("failed_or_unanswered"),
+            func.coalesce(
+                func.sum(BusinessCall.conversation_duration_seconds), 0
+            ).label("total_conversation_duration_seconds"),
+            func.coalesce(
+                func.sum(
+                    case((BusinessCall.recording_status == "STORED", 1), else_=0)
+                ),
+                0,
+            ).label("available_recordings"),
+        )
+        .join(User, User.id == BusinessCall.employee_id)
+        .outerjoin(EmployeeProfile, EmployeeProfile.user_id == User.id),
+        company_id=company_id,
+        employee_id=employee_id,
+        customer_id=customer_id,
+        status_filter=status_filter,
+        recording_status=recording_status,
+        is_simulated=is_simulated,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+    ).group_by(BusinessCall.employee_id, EmployeeProfile.full_name, User.email).order_by(
+        func.count(BusinessCall.id).desc()
+    )
+
+    breakdown = [
+        {
+            "employee_id": row["employee_id"],
+            "employee_name": row["employee_name"],
+            "total_calls": int(row["total_calls"] or 0),
+            "connected_calls": int(row["connected_calls"] or 0),
+            "failed_or_unanswered": int(row["failed_or_unanswered"] or 0),
+            "total_conversation_duration_seconds": int(
+                row["total_conversation_duration_seconds"] or 0
+            ),
+            "available_recordings": int(row["available_recordings"] or 0),
+        }
+        for row in db.execute(emp_stmt).mappings().all()
+    ]
+    return totals, breakdown
 
 
 def resolve_name_maps(

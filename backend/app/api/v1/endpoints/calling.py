@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -20,6 +21,7 @@ from app.modules.calling.schemas import (
     BusinessCallInitiateRequest,
     BusinessCallResponse,
     CallingEligibilityResponse,
+    CallingSummaryResponse,
     CallRecordingDeleteRequest,
     CallRecordingSummaryResponse,
     OfficeNetworkCreateRequest,
@@ -217,6 +219,10 @@ def initiate_business_call(
 def list_my_business_calls(
     customer_id: uuid.UUID | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
+    recording_status: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     current_user: User = Depends(get_current_active_user),
@@ -228,6 +234,10 @@ def list_my_business_calls(
         employee_id=current_user.id,
         customer_id=customer_id,
         status_filter=status_filter,
+        recording_status=recording_status,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
         page=page,
         page_size=page_size,
     )
@@ -236,12 +246,43 @@ def list_my_business_calls(
     )
 
 
+@router.get("/summary", response_model=CallingSummaryResponse)
+def get_company_calling_summary(
+    employee_id: uuid.UUID | None = Query(default=None),
+    customer_id: uuid.UUID | None = Query(default=None),
+    status_filter: str | None = Query(default=None, alias="status"),
+    recording_status: str | None = Query(default=None),
+    is_simulated: bool | None = Query(default=None),
+    search: str | None = Query(default=None),
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> CallingSummaryResponse:
+    return service.get_calling_summary(
+        db,
+        company_id=admin_user.company_id,
+        employee_id=employee_id,
+        customer_id=customer_id,
+        status_filter=status_filter,
+        recording_status=recording_status,
+        is_simulated=is_simulated,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+    )
+
+
 @router.get("/calls", response_model=PaginatedBusinessCallsResponse)
 def list_company_business_calls(
     employee_id: uuid.UUID | None = Query(default=None),
     customer_id: uuid.UUID | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
+    recording_status: str | None = Query(default=None),
     is_simulated: bool | None = Query(default=None),
+    search: str | None = Query(default=None),
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     admin_user: User = Depends(require_admin),
@@ -253,7 +294,11 @@ def list_company_business_calls(
         employee_id=employee_id,
         customer_id=customer_id,
         status_filter=status_filter,
+        recording_status=recording_status,
         is_simulated=is_simulated,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
         page=page,
         page_size=page_size,
     )

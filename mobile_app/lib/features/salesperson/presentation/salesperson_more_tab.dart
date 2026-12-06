@@ -12,6 +12,7 @@ import '../../../shared/widgets/app_widgets.dart';
 import '../../../shared/widgets/profile_tab_view.dart';
 import '../../../shared/widgets/protected_network_image.dart';
 import '../../auth/auth_controller.dart';
+import '../../calling/presentation/salesperson_calling_screen.dart';
 
 enum SalesMoreSection { construction, calling, profile }
 
@@ -30,7 +31,8 @@ Future<void> openSalesMoreDestination(
   final body = switch (section) {
     SalesMoreSection.construction =>
       _SalesConstructionView(api: authController.api),
-    SalesMoreSection.calling => const _SalesCallingPlaceholderView(),
+    SalesMoreSection.calling =>
+      SalespersonCallingHubScreen(api: authController.api),
     SalesMoreSection.profile => ProfileTabView(
         user: user,
         authController: authController,
@@ -95,8 +97,8 @@ class SalespersonMoreTab extends StatelessWidget {
         MoreMenuTile(
           icon: Icons.phone_in_talk_outlined,
           title: 'Business Calling',
-          description: 'Office-network calling status and Phase 5 rollout',
-          trailing: const AppBadge(label: 'Phase 5', tone: BadgeTone.warning),
+          description: 'Dial assigned customers on office network & call logs',
+          trailing: const AppBadge(label: 'Click-to-Call', tone: BadgeTone.primary),
           onTap: () => openSalesMoreDestination(
             context,
             section: SalesMoreSection.calling,
@@ -488,41 +490,6 @@ class _SalesConstructionViewState extends State<_SalesConstructionView> {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _SalesCallingPlaceholderView extends StatelessWidget {
-  const _SalesCallingPlaceholderView();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const AppBanner(
-          tone: BannerTone.info,
-          title: 'Office Network Gatekeeper Inactive',
-          message:
-              'Server-enforced office network verification and cloud telephony calling are not implemented yet. No network status is simulated.',
-        ),
-        const SizedBox(height: 14),
-        EmptyStateCard(
-          icon: Icons.phone_disabled_outlined,
-          title: 'In-App Business Calling',
-          badgeText: 'Phase 5 — Not Implemented Yet',
-          description:
-              'Authorized office-network calling to customer SIM numbers, automated recording disclosure, and your personal business call history will activate in Phase 5 after telephony verification.',
-          action: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: null,
-              icon: const Icon(Icons.phone_outlined, size: 18),
-              label: const Text('Business Calling Unavailable (Phase 5)'),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

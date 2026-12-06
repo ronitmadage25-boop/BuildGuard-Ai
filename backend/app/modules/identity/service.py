@@ -38,6 +38,7 @@ from app.modules.identity.schemas import (
     EmployeeCreateRequest,
     EmployeeCreateResponse,
     EmployeeItemResponse,
+    EmployeePhoneUpdateRequest,
     EmployeeStatusUpdateRequest,
     ProfileSummary,
     TokenResponse,
@@ -974,3 +975,63 @@ def revoke_employee_activation_tokens(
         details={"revoked_token_count": revoked_count},
     )
     db.commit()
+
+
+def update_employee_phone(
+    db: Session,
+    *,
+    admin_user: User,
+    employee_id: uuid.UUID,
+    payload: EmployeePhoneUpdateRequest,
+    ip_address: str,
+    user_agent: str | None,
+) -> EmployeeItemResponse:
+    """Update and validate an employee's registered cellular phone number."""
+    from app.modules.calling.network import normalize_phone_e164
+
+    target_user = db.scalar(
+        select(User)
+        .options(joinedload(User.role), joinedload(User.profile))
+        .where(
+            User.id == employee_id,
+            User.company_id == admin_user.company_id,
+        )
+    )
+    if target_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Employee not found in your company.",
+        )
+
+    normalized_phone: str | None = None
+    if payload.phone and payload.phone.strip():
+        normalized_phone = normalize_phone_e164(
+            payload.phone, field_label="Employee mobile"
+        )
+
+    if target_user.profile is None:
+        target_user.profile = EmployeeProfile(
+            company_id=admin_user.company_id,
+            user_id=target_user.id,
+            full_name=target_user.email.split("@")[0],
+            phone=normalized_phone,
+        )
+        db.add(target_user.profile)
+    else:
+        target_user.profile.phone = normalized_phone
+
+    record_audit_log(
+        db,
+        company_id=admin_user.company_id,
+        actor_user_id=admin_user.id,
+        actor_role=admin_user.role.name,
+        action="EMPLOYEE_PHONE_UPDATED",
+        resource_type="user",
+        resource_id=str(target_user.id),
+        ip_address=ip_address,
+        user_agent=user_agent,
+        details={"has_phone": normalized_phone is not None},
+    )
+    db.commit()
+    db.refresh(target_user)
+    return serialize_employee_item(target_user)

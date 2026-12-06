@@ -11,8 +11,17 @@ import '../../../shared/widgets/app_widgets.dart';
 import '../../../shared/widgets/profile_tab_view.dart';
 import '../../../shared/widgets/protected_network_image.dart';
 import '../../auth/auth_controller.dart';
+import '../../calling/presentation/admin_calling_screens.dart';
 
-enum AdminMoreSection { employees, projects, construction, alerts, profile }
+enum AdminMoreSection {
+  employees,
+  projects,
+  construction,
+  calls,
+  callingSettings,
+  alerts,
+  profile,
+}
 
 Future<void> openAdminMoreDestination(
   BuildContext context, {
@@ -28,6 +37,8 @@ Future<void> openAdminMoreDestination(
     AdminMoreSection.employees => 'Employees',
     AdminMoreSection.projects => 'Projects',
     AdminMoreSection.construction => 'Construction Progress',
+    AdminMoreSection.calls => 'Calls and Recordings',
+    AdminMoreSection.callingSettings => 'Calling Settings',
     AdminMoreSection.alerts => 'Notifications and Alerts',
     AdminMoreSection.profile => 'Profile and Settings',
   };
@@ -45,6 +56,10 @@ Future<void> openAdminMoreDestination(
       _AdminProjectsSection(api: authController.api),
     AdminMoreSection.construction =>
       _AdminConstructionSection(api: authController.api),
+    AdminMoreSection.calls =>
+      AdminCallsDashboardScreen(api: authController.api),
+    AdminMoreSection.callingSettings =>
+      AdminCallingSettingsScreen(api: authController.api),
     AdminMoreSection.alerts => _AdminAlertsSection(api: authController.api),
     AdminMoreSection.profile => ProfileTabView(
         user: user,
@@ -144,6 +159,20 @@ class AdminMoreTab extends StatelessWidget {
           title: 'Construction Progress',
           description: 'Review field updates, site photos & publish logs',
           onTap: () => _open(context, AdminMoreSection.construction),
+        ),
+        const SizedBox(height: 10),
+        MoreMenuTile(
+          icon: Icons.phone_callback_outlined,
+          title: 'Calls and Recordings',
+          description: 'Business call analytics, timelines & secure audio playback',
+          onTap: () => _open(context, AdminMoreSection.calls),
+        ),
+        const SizedBox(height: 10),
+        MoreMenuTile(
+          icon: Icons.settings_phone_outlined,
+          title: 'Calling Settings',
+          description: 'Authorized office CIDRs, provider readiness & consent rules',
+          onTap: () => _open(context, AdminMoreSection.callingSettings),
         ),
         const SizedBox(height: 10),
         MoreMenuTile(

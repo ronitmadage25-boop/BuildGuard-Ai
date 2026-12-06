@@ -10,7 +10,17 @@ import type {
   BookingCreatePayload,
   BookingItem,
   BookingStatus,
+  BusinessCallItem,
+  CallingSummaryResponse,
+  CallRecordingSummaryItem,
+  CallStatus,
   ConstructionMediaItem,
+  NetworkType,
+  OfficeNetworkItem,
+  OfficeNetworkListResponse,
+  RecordingStatus,
+  TelephonyConfigItem,
+  TelephonyConfigUpdatePayload,
   ConstructionStatus,
   ConstructionUpdateCreatePayload,
   ConstructionUpdateItem,
@@ -349,6 +359,13 @@ export const employeesApi = {
       `/api/v1/employees/${employeeId}/activation-token/revoke`,
       { method: 'POST' },
     )
+  },
+
+  updatePhone(employeeId: string, phone: string | null): Promise<EmployeeItem> {
+    return apiRequest<EmployeeItem>(`/api/v1/employees/${employeeId}/phone`, {
+      method: 'PATCH',
+      body: JSON.stringify({ phone }),
+    })
   },
 }
 
@@ -999,5 +1016,167 @@ export const auditLogsApi = {
     return apiRequest<PaginatedResponse<AuditLogItem>>(`/api/v1/audit-logs${qs}`, {
       method: 'GET',
     })
+  },
+}
+
+export const callingApi = {
+  listNetworks(): Promise<OfficeNetworkListResponse> {
+    return apiRequest<OfficeNetworkListResponse>('/api/v1/calling/networks', {
+      method: 'GET',
+    })
+  },
+
+  createNetwork(payload: {
+    label: string
+    cidr: string
+    network_type: NetworkType
+    notes?: string | null
+    is_active?: boolean
+  }): Promise<OfficeNetworkItem> {
+    return apiRequest<OfficeNetworkItem>('/api/v1/calling/networks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  updateNetwork(
+    networkId: string,
+    payload: {
+      label?: string
+      network_type?: NetworkType
+      notes?: string | null
+      is_active?: boolean
+    },
+  ): Promise<OfficeNetworkItem> {
+    return apiRequest<OfficeNetworkItem>(`/api/v1/calling/networks/${networkId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  deleteNetwork(networkId: string): Promise<void> {
+    return apiRequest<void>(`/api/v1/calling/networks/${networkId}`, {
+      method: 'DELETE',
+    })
+  },
+
+  getConfig(): Promise<TelephonyConfigItem> {
+    return apiRequest<TelephonyConfigItem>('/api/v1/calling/config', {
+      method: 'GET',
+    })
+  },
+
+  updateConfig(
+    payload: TelephonyConfigUpdatePayload,
+  ): Promise<TelephonyConfigItem> {
+    return apiRequest<TelephonyConfigItem>('/api/v1/calling/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  summary(params?: {
+    employee_id?: string
+    customer_id?: string
+    status?: CallStatus | ''
+    recording_status?: RecordingStatus | ''
+    is_simulated?: boolean
+    search?: string
+    date_from?: string
+    date_to?: string
+  }): Promise<CallingSummaryResponse> {
+    const qs = buildQuery({
+      employee_id: params?.employee_id,
+      customer_id: params?.customer_id,
+      status: params?.status,
+      recording_status: params?.recording_status,
+      is_simulated: params?.is_simulated,
+      search: params?.search,
+      date_from: params?.date_from,
+      date_to: params?.date_to,
+    })
+    return apiRequest<CallingSummaryResponse>(`/api/v1/calling/summary${qs}`, {
+      method: 'GET',
+    })
+  },
+
+  listCalls(params?: {
+    employee_id?: string
+    customer_id?: string
+    status?: CallStatus | ''
+    recording_status?: RecordingStatus | ''
+    is_simulated?: boolean
+    search?: string
+    date_from?: string
+    date_to?: string
+    page?: number
+    page_size?: number
+  }): Promise<PaginatedResponse<BusinessCallItem>> {
+    const qs = buildQuery({
+      employee_id: params?.employee_id,
+      customer_id: params?.customer_id,
+      status: params?.status,
+      recording_status: params?.recording_status,
+      is_simulated: params?.is_simulated,
+      search: params?.search,
+      date_from: params?.date_from,
+      date_to: params?.date_to,
+      page: params?.page ?? 1,
+      page_size: params?.page_size ?? 20,
+    })
+    return apiRequest<PaginatedResponse<BusinessCallItem>>(
+      `/api/v1/calling/calls${qs}`,
+      { method: 'GET' },
+    )
+  },
+
+  getCall(callId: string): Promise<BusinessCallItem> {
+    return apiRequest<BusinessCallItem>(`/api/v1/calling/calls/${callId}`, {
+      method: 'GET',
+    })
+  },
+
+  syncCall(callId: string): Promise<BusinessCallItem> {
+    return apiRequest<BusinessCallItem>(`/api/v1/calling/calls/${callId}/sync`, {
+      method: 'POST',
+    })
+  },
+
+  getRecordingMetadata(callId: string): Promise<CallRecordingSummaryItem> {
+    return apiRequest<CallRecordingSummaryItem>(
+      `/api/v1/calling/calls/${callId}/recording`,
+      { method: 'GET' },
+    )
+  },
+
+  fetchRecordingAudioObjectUrl(callId: string): Promise<string> {
+    return fetchAuthorizedBlobUrl(`/api/v1/calling/calls/${callId}/recording/stream`)
+  },
+
+  retryRecordingDownload(callId: string): Promise<CallRecordingSummaryItem> {
+    return apiRequest<CallRecordingSummaryItem>(
+      `/api/v1/calling/calls/${callId}/recording/retry-download`,
+      { method: 'POST' },
+    )
+  },
+
+  deleteRecording(
+    callId: string,
+    reason: string,
+  ): Promise<CallRecordingSummaryItem> {
+    return apiRequest<CallRecordingSummaryItem>(
+      `/api/v1/calling/calls/${callId}/recording`,
+      {
+        method: 'DELETE',
+        body: JSON.stringify({ reason }),
+      },
+    )
+  },
+
+  purgeExpiredRecordings(): Promise<{ purged_count: number; checked_before: string }> {
+    return apiRequest<{ purged_count: number; checked_before: string }>(
+      '/api/v1/calling/recordings/purge-expired',
+      { method: 'POST' },
+    )
   },
 }

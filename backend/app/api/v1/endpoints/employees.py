@@ -22,6 +22,7 @@ from app.modules.identity.schemas import (
     EmployeeCreateRequest,
     EmployeeCreateResponse,
     EmployeeItemResponse,
+    EmployeePhoneUpdateRequest,
     EmployeeStatusUpdateRequest,
     MessageResponse,
 )
@@ -82,6 +83,25 @@ def update_employee_status(
 ) -> EmployeeItemResponse:
     """Activate or deactivate an employee inside the authenticated admin's company."""
     return service.update_employee_status(
+        db,
+        admin_user=admin_user,
+        employee_id=employee_id,
+        payload=payload,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.patch("/{employee_id}/phone", response_model=EmployeeItemResponse)
+def update_employee_phone(
+    employee_id: uuid.UUID,
+    payload: EmployeePhoneUpdateRequest,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> EmployeeItemResponse:
+    """Update an employee's registered mobile number for Click-to-Call dialing."""
+    return service.update_employee_phone(
         db,
         admin_user=admin_user,
         employee_id=employee_id,

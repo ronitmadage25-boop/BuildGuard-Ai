@@ -117,6 +117,10 @@ class EmployeeStatusUpdateRequest(BaseModel):
     status: Literal["ACTIVE", "DISABLED"]
 
 
+class EmployeePhoneUpdateRequest(BaseModel):
+    phone: str | None = Field(default=None, max_length=32)
+
+
 class EmployeeItemResponse(BaseModel):
     id: uuid.UUID
     company_id: uuid.UUID
