@@ -14,6 +14,7 @@ import 'package:mobile_app/core/storage/secure_session_storage.dart';
 import 'package:mobile_app/features/auth/auth_controller.dart';
 import 'package:mobile_app/features/calling/presentation/admin_audio_player_card.dart';
 import 'package:mobile_app/features/calling/presentation/admin_calling_screens.dart';
+import 'package:mobile_app/features/calling/presentation/salesperson_calling_screen.dart';
 import 'package:mobile_app/main.dart';
 
 class InMemorySessionStorage implements SessionStorage {
@@ -1341,6 +1342,356 @@ void main() {
       expect(fakeAudio.playing, isFalse);
 
       await fakeAudio.dispose();
+    },
+  );
+
+  testWidgets(
+    'Phase 5.3: Salesperson independent Add Customer -> Save & Call -> Call Progress -> Post-call Edit Details',
+    (WidgetTester tester) async {
+      final storage = InMemorySessionStorage();
+      await storage.writeTokens(
+        const AuthTokens(accessToken: 'acc-sales', refreshToken: 'ref-sales'),
+      );
+
+      final List<Map<String, dynamic>> customers = [];
+      Map<String, dynamic>? createdPayload;
+      Map<String, dynamic>? patchedPayload;
+      bool callInitiated = false;
+
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/calling/eligibility') {
+          return http.Response(
+            jsonEncode({
+              'eligible': true,
+              'network_authorized': true,
+              'verified_client_ip': '203.0.113.10',
+              'matched_network_label': 'Baner Office Fiber',
+              'forwarded_header_ignored': false,
+              'employee_phone_configured': true,
+              'customer_checked': true,
+              'customer_eligible': true,
+              'provider_name': 'MOCK',
+              'is_simulation_mode': true,
+              'calling_enabled': true,
+              'recording_notice_required': true,
+              'recording_notice_text':
+                  'This business call is recorded for quality and pricing accuracy.',
+              'consent_notice_mode': 'IN_APP_ONLY',
+              'network_scope_note': 'Enforced at call initiation.',
+              'reasons': [],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/projects' || path == '/api/v1/leads') {
+          return http.Response(
+            jsonEncode({'items': [], 'total': 0, 'page': 1, 'page_size': 50}),
+            200,
+          );
+        }
+        if (path == '/api/v1/customers' && request.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'items': customers,
+              'total': customers.length,
+              'page': 1,
+              'page_size': 100,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/customers' && request.method == 'POST') {
+          createdPayload = jsonDecode(request.body) as Map<String, dynamic>;
+          final newCustomer = {
+            'id': 'cust-new-1',
+            'full_name': createdPayload!['full_name'],
+            'primary_phone': createdPayload!['primary_phone'],
+            'preferred_location': createdPayload!['preferred_location'],
+            'preferred_property_type': createdPayload!['preferred_property_type'],
+            'source': 'WALK_IN',
+            'contact_consent': true,
+            'preferred_channel': 'PHONE',
+            'assigned_to_user_id': 'u-sales',
+            'assigned_to_name': 'Priya Kulkarni',
+            'created_by_name': 'Priya Kulkarni',
+            'initial_lead_id': 'lead-new-1',
+          };
+          customers
+            ..clear()
+            ..add(newCustomer);
+          return http.Response(jsonEncode(newCustomer), 201);
+        }
+        if (path == '/api/v1/customers/cust-new-1' &&
+            request.method == 'PATCH') {
+          patchedPayload = jsonDecode(request.body) as Map<String, dynamic>;
+          final updated = {
+            ...customers.first,
+            if (patchedPayload!.containsKey('preferred_location'))
+              'preferred_location': patchedPayload!['preferred_location'],
+          };
+          customers[0] = updated;
+          return http.Response(jsonEncode(updated), 200);
+        }
+        if (path == '/api/v1/calling/calls' && request.method == 'POST') {
+          callInitiated = true;
+          return http.Response(
+            jsonEncode({
+              'id': 'call-new-1',
+              'company_id': 'comp-1',
+              'employee_id': 'u-sales',
+              'employee_name': 'Priya Kulkarni',
+              'customer_id': 'cust-new-1',
+              'customer_name': 'Kavita Deshmukh',
+              'lead_id': 'lead-new-1',
+              'provider_name': 'MOCK',
+              'is_simulated': true,
+              'provider_call_sid': 'mock_call_new_1',
+              'from_number_masked': '+91******1111',
+              'to_number_masked': '+91******5443',
+              'caller_id_number': '+910000000000',
+              'direction': 'OUTBOUND_BRIDGE',
+              'status': 'INITIATED',
+              'recording_status': 'PENDING',
+              'consent_notice_status': 'IN_APP_ACKNOWLEDGED',
+              'consent_notice_text': 'Notice acknowledged.',
+              'verified_client_ip': '203.0.113.10',
+              'network_verification_status': 'VERIFIED_OFFICE_IP',
+              'deduplicated': false,
+              'simulation_disclaimer':
+                  'Simulated mock call - no PSTN call placed.',
+              'initiated_at': '2026-12-07T12:00:00Z',
+              'created_at': '2026-12-07T12:00:00Z',
+              'events': [],
+              'recording': null,
+            }),
+            201,
+          );
+        }
+        if (path == '/api/v1/calling/calls/call-new-1') {
+          return http.Response(
+            jsonEncode({
+              'id': 'call-new-1',
+              'company_id': 'comp-1',
+              'employee_id': 'u-sales',
+              'employee_name': 'Priya Kulkarni',
+              'customer_id': 'cust-new-1',
+              'customer_name': 'Kavita Deshmukh',
+              'lead_id': 'lead-new-1',
+              'provider_name': 'MOCK',
+              'is_simulated': true,
+              'provider_call_sid': 'mock_call_new_1',
+              'from_number_masked': '+91******1111',
+              'to_number_masked': '+91******5443',
+              'caller_id_number': '+910000000000',
+              'direction': 'OUTBOUND_BRIDGE',
+              'status': 'INITIATED',
+              'recording_status': 'PENDING',
+              'consent_notice_status': 'IN_APP_ACKNOWLEDGED',
+              'verified_client_ip': '203.0.113.10',
+              'network_verification_status': 'VERIFIED_OFFICE_IP',
+              'deduplicated': false,
+              'simulation_disclaimer':
+                  'Simulated mock call - no PSTN call placed.',
+              'initiated_at': '2026-12-07T12:00:00Z',
+              'created_at': '2026-12-07T12:00:00Z',
+              'events': [],
+              'recording': null,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/calls/my') {
+          return http.Response(
+            jsonEncode({'items': [], 'total': 0, 'page': 1, 'page_size': 50}),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      final apiClient = ApiClient(
+        storage: storage,
+        httpClient: mockClient,
+        baseUrl: 'http://10.0.2.2:8000',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: SalespersonCallingHubScreen(api: apiClient))),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Add Customer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add Customer & Lead'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Full Name *'),
+        'Kavita Deshmukh',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Mobile Number (with country code) *'),
+        '+919820055443',
+      );
+      await tester.ensureVisible(find.text('Save & Call Customer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save & Call Customer'));
+      await tester.pumpAndSettle();
+
+      expect(createdPayload?['full_name'], 'Kavita Deshmukh');
+      expect(createdPayload?['primary_phone'], '+919820055443');
+      expect(find.text('Confirm Business Call'), findsOneWidget);
+
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Call Customer'));
+      await tester.pumpAndSettle();
+
+      expect(callInitiated, isTrue);
+      expect(find.text('Business Call Progress'), findsOneWidget);
+
+      Navigator.of(tester.element(find.text('Business Call Progress'))).pop();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Dial Customers'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kavita Deshmukh'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Kavita Deshmukh'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kavita Deshmukh'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Edit Details'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit Details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Update Customer Profile'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Preferred Location (Optional)'),
+        'Baner',
+      );
+      await tester.scrollUntilVisible(
+        find.text('Save Customer Details'),
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(DraggableScrollableSheet),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Customer Details'));
+      await tester.pumpAndSettle();
+
+      expect(patchedPayload?['preferred_location'], 'Baner');
+    },
+  );
+
+  testWidgets(
+    'Phase 5.3: Duplicate peer phone 409 displays privacy-safe error without Call Existing',
+    (WidgetTester tester) async {
+      final storage = InMemorySessionStorage();
+      await storage.writeTokens(
+        const AuthTokens(accessToken: 'acc-sales', refreshToken: 'ref-sales'),
+      );
+
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/calling/eligibility') {
+          return http.Response(
+            jsonEncode({
+              'eligible': true,
+              'network_authorized': true,
+              'verified_client_ip': '203.0.113.10',
+              'matched_network_label': 'Baner Office Fiber',
+              'forwarded_header_ignored': false,
+              'employee_phone_configured': true,
+              'customer_checked': false,
+              'customer_eligible': null,
+              'provider_name': 'MOCK',
+              'is_simulation_mode': true,
+              'calling_enabled': true,
+              'recording_notice_required': true,
+              'recording_notice_text': 'Notice',
+              'consent_notice_mode': 'IN_APP_ONLY',
+              'network_scope_note': 'Enforced',
+              'reasons': [],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/projects' || path == '/api/v1/leads') {
+          return http.Response(
+            jsonEncode({'items': [], 'total': 0, 'page': 1, 'page_size': 50}),
+            200,
+          );
+        }
+        if (path == '/api/v1/customers' && request.method == 'GET') {
+          return http.Response(
+            jsonEncode({'items': [], 'total': 0, 'page': 1, 'page_size': 100}),
+            200,
+          );
+        }
+        if (path == '/api/v1/customers' && request.method == 'POST') {
+          return http.Response(
+            jsonEncode({
+              'detail': {
+                'code': 'DUPLICATE_CUSTOMER_PHONE',
+                'message':
+                    'A customer record with this phone number already exists in your company. Contact your administrator if access is required.',
+                'owned_by_caller': false,
+                'existing_customer_id': null,
+              },
+            }),
+            409,
+          );
+        }
+        if (path == '/api/v1/calling/calls/my') {
+          return http.Response(
+            jsonEncode({'items': [], 'total': 0, 'page': 1, 'page_size': 50}),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      final apiClient = ApiClient(
+        storage: storage,
+        httpClient: mockClient,
+        baseUrl: 'http://10.0.2.2:8000',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: SalespersonCallingHubScreen(api: apiClient))),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Add Customer'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Full Name *'),
+        'Duplicate Buyer',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Mobile Number (with country code) *'),
+        '+919820099988',
+      );
+      await tester.ensureVisible(find.text('Save Customer Only'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Customer Only'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('already exists in your company'),
+        findsOneWidget,
+      );
+      expect(find.text('Call Existing'), findsNothing);
     },
   );
 }

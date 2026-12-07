@@ -8,6 +8,7 @@ import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../../auth/auth_controller.dart';
 import 'salesperson_bookings_tab.dart';
+import 'salesperson_customer_sheet.dart';
 import 'salesperson_inventory_tab.dart';
 import 'salesperson_leads_tab.dart';
 import 'salesperson_more_tab.dart';
@@ -73,6 +74,7 @@ class _SalespersonShellState extends State<SalespersonShell> {
     final pages = [
       _SalesHomeTab(
         user: user,
+        api: api,
         stats: _stats,
         loading: _loading,
         error: _error,
@@ -191,6 +193,7 @@ class _SalespersonShellState extends State<SalespersonShell> {
 class _SalesHomeTab extends StatelessWidget {
   const _SalesHomeTab({
     required this.user,
+    required this.api,
     required this.stats,
     required this.loading,
     required this.error,
@@ -200,6 +203,7 @@ class _SalesHomeTab extends StatelessWidget {
   });
 
   final AuthenticatedUser user;
+  final ApiClient api;
   final SalespersonStatsSummary? stats;
   final bool loading;
   final String? error;
@@ -365,6 +369,47 @@ class _SalesHomeTab extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
+                          'New Buyer Onboarding',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Register a prospect and optionally call immediately',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.secondaryText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    onPressed: () => openSalesCustomerFlow(
+                      context,
+                      api: api,
+                      onCustomerSaved: (_) => onRefresh(),
+                      onCallCompletedOrStarted: () => onRefresh(),
+                    ),
+                    icon: const Icon(Icons.person_add_outlined, size: 17),
+                    label: const Text('Add Customer'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            AppCard(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
                           'Business Calling',
                           style: TextStyle(
                             fontSize: 14.5,
@@ -373,7 +418,7 @@ class _SalesHomeTab extends StatelessWidget {
                         ),
                         SizedBox(height: 2),
                         Text(
-                          'Dial assigned customers on office network & view logs',
+                          'Dial your customers on office network & view logs',
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.secondaryText,

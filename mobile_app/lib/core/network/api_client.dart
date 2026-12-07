@@ -13,10 +13,19 @@ import '../models/crm_models.dart';
 import '../storage/secure_session_storage.dart';
 
 class ApiException implements Exception {
-  const ApiException(this.statusCode, this.message);
+  const ApiException(
+    this.statusCode,
+    this.message, {
+    this.code,
+    this.ownedByCaller,
+    this.existingCustomerId,
+  });
 
   final int statusCode;
   final String message;
+  final String? code;
+  final bool? ownedByCaller;
+  final String? existingCustomerId;
 
   @override
   String toString() => message;
@@ -470,11 +479,19 @@ class ApiClient {
   Future<CustomerItem> createCustomer({
     required String fullName,
     required String primaryPhone,
+    String? alternatePhone,
     String? email,
+    String? preferredLocation,
     double? budgetMin,
     double? budgetMax,
     String? preferredPropertyType,
+    String? purchasePurpose,
+    String? expectedPurchaseTimeline,
     String? requirements,
+    String? notes,
+    String? interestedProjectId,
+    String? nextFollowUpAt,
+    String priority = 'MEDIUM',
     String source = 'WALK_IN',
   }) async {
     final data = await _authorizedRequest(
@@ -483,16 +500,79 @@ class ApiClient {
       body: {
         'full_name': fullName.trim(),
         'primary_phone': primaryPhone.trim(),
+        if (alternatePhone != null && alternatePhone.trim().isNotEmpty)
+          'alternate_phone': alternatePhone.trim(),
         'email': (email?.trim().isNotEmpty ?? false) ? email!.trim() : null,
+        if (preferredLocation != null && preferredLocation.trim().isNotEmpty)
+          'preferred_location': preferredLocation.trim(),
         'budget_min': budgetMin,
         'budget_max': budgetMax,
         'preferred_property_type': preferredPropertyType,
+        if (purchasePurpose != null && purchasePurpose.isNotEmpty)
+          'purchase_purpose': purchasePurpose,
+        if (expectedPurchaseTimeline != null &&
+            expectedPurchaseTimeline.trim().isNotEmpty)
+          'expected_purchase_timeline': expectedPurchaseTimeline.trim(),
         'requirements': (requirements?.trim().isNotEmpty ?? false)
             ? requirements!.trim()
             : null,
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+        if (interestedProjectId != null && interestedProjectId.isNotEmpty)
+          'interested_project_id': interestedProjectId,
+        if (nextFollowUpAt != null && nextFollowUpAt.isNotEmpty)
+          'next_follow_up_at': nextFollowUpAt,
+        'priority': priority,
         'source': source,
         'contact_consent': true,
         'preferred_channel': 'PHONE',
+      },
+    );
+    return CustomerItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<CustomerItem> updateCustomer({
+    required String customerId,
+    String? fullName,
+    String? alternatePhone,
+    String? email,
+    String? preferredLocation,
+    double? budgetMin,
+    double? budgetMax,
+    String? preferredPropertyType,
+    String? purchasePurpose,
+    String? expectedPurchaseTimeline,
+    String? requirements,
+    String? notes,
+  }) async {
+    final data = await _authorizedRequest(
+      'PATCH',
+      '/api/v1/customers/$customerId',
+      body: {
+        if (fullName != null && fullName.trim().isNotEmpty)
+          'full_name': fullName.trim(),
+        if (alternatePhone != null)
+          'alternate_phone':
+              alternatePhone.trim().isNotEmpty ? alternatePhone.trim() : null,
+        if (email != null)
+          'email': email.trim().isNotEmpty ? email.trim() : null,
+        if (preferredLocation != null)
+          'preferred_location': preferredLocation.trim().isNotEmpty
+              ? preferredLocation.trim()
+              : null,
+        'budget_min': ?budgetMin,
+        'budget_max': ?budgetMax,
+        'preferred_property_type': ?preferredPropertyType,
+        'purchase_purpose': ?purchasePurpose,
+        if (expectedPurchaseTimeline != null)
+          'expected_purchase_timeline': expectedPurchaseTimeline.trim().isNotEmpty
+              ? expectedPurchaseTimeline.trim()
+              : null,
+        if (requirements != null)
+          'requirements': requirements.trim().isNotEmpty
+              ? requirements.trim()
+              : null,
+        if (notes != null)
+          'notes': notes.trim().isNotEmpty ? notes.trim() : null,
       },
     );
     return CustomerItem.fromJson(data as Map<String, dynamic>);
@@ -761,7 +841,7 @@ class ApiClient {
         );
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw ApiException(response.statusCode, _extractErrorMessage(response));
+        throw _buildApiException(response);
       }
       return ConstructionMediaItem.fromJson(_decodeJsonMap(response));
     } on TimeoutException {
@@ -1159,7 +1239,7 @@ class ApiClient {
       throw const ApiException(401, 'Your session expired.');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(response.statusCode, _extractErrorMessage(response));
+      throw _buildApiException(response);
     }
     return response.bodyBytes;
   }
@@ -1365,7 +1445,7 @@ class ApiClient {
         return response;
       }
 
-      throw ApiException(response.statusCode, _extractErrorMessage(response));
+      throw _buildApiException(response);
     } on TimeoutException {
       throw const ApiException(
         408,
@@ -1389,29 +1469,41 @@ class ApiClient {
     return decoded;
   }
 
-  String _extractErrorMessage(http.Response response) {
+  ApiException _buildApiException(http.Response response) {
+    String? code;
+    bool? ownedByCaller;
+    String? existingCustomerId;
+    var message = 'Request failed with status ${response.statusCode}.';
     try {
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is Map<String, dynamic>) {
         final detail = decoded['detail'];
         if (detail is String && detail.isNotEmpty) {
-          return detail;
-        }
-        if (detail is Map<String, dynamic> &&
-            detail['message'] is String &&
-            (detail['message'] as String).isNotEmpty) {
-          return detail['message'] as String;
-        }
-        if (detail is List && detail.isNotEmpty) {
+          message = detail;
+        } else if (detail is Map<String, dynamic>) {
+          if (detail['message'] is String &&
+              (detail['message'] as String).isNotEmpty) {
+            message = detail['message'] as String;
+          }
+          code = detail['code'] as String?;
+          ownedByCaller = detail['owned_by_caller'] as bool?;
+          existingCustomerId = detail['existing_customer_id'] as String?;
+        } else if (detail is List && detail.isNotEmpty) {
           final first = detail.first;
           if (first is Map<String, dynamic> && first['msg'] is String) {
-            return first['msg'] as String;
+            message = first['msg'] as String;
           }
         }
       }
     } catch (_) {
       // Fallback below
     }
-    return 'Request failed with status ${response.statusCode}.';
+    return ApiException(
+      response.statusCode,
+      message,
+      code: code,
+      ownedByCaller: ownedByCaller,
+      existingCustomerId: existingCustomerId,
+    );
   }
 }

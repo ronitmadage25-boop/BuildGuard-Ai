@@ -290,6 +290,7 @@ export type LeadStatus =
   | 'CONVERTED'
   | 'LOST'
 export type PreferredChannel = 'PHONE' | 'WHATSAPP' | 'EMAIL' | 'SMS'
+export type PurchasePurpose = 'SELF_USE' | 'INVESTMENT'
 
 export interface CustomerItem {
   id: string
@@ -303,11 +304,20 @@ export interface CustomerItem {
   budget_max: string | number | null
   preferred_location: string | null
   preferred_property_type: string | null
+  purchase_purpose?: PurchasePurpose | null
+  expected_purchase_timeline?: string | null
   requirements: string | null
   source: string
   notes: string | null
   contact_consent: boolean
   preferred_channel: PreferredChannel
+  created_by_user_id?: string | null
+  created_by_name?: string | null
+  assigned_to_user_id?: string | null
+  assigned_to_name?: string | null
+  assigned_by_user_id?: string | null
+  assigned_at?: string | null
+  initial_lead_id?: string | null
   created_at: string
   updated_at: string
 }
@@ -322,11 +332,20 @@ export interface CustomerCreatePayload {
   budget_max?: number | null
   preferred_location?: string | null
   preferred_property_type?: string | null
+  purchase_purpose?: PurchasePurpose | null
+  expected_purchase_timeline?: string | null
   requirements?: string | null
-  source: string
+  source?: string
   notes?: string | null
   contact_consent: boolean
   preferred_channel: PreferredChannel
+  create_lead?: boolean
+  interested_project_id?: string | null
+  interested_unit_id?: string | null
+  priority?: LeadPriority
+  next_follow_up_at?: string | null
+  lead_notes?: string | null
+  assigned_to_user_id?: string | null
 }
 
 export type CustomerUpdatePayload = Partial<Omit<CustomerCreatePayload, 'primary_phone'>>
@@ -625,6 +644,7 @@ export interface TelephonyConfigItem {
   exotel_credentials_configured: boolean
   exotel_caller_id_configured: boolean
   webhook_security_configured: boolean
+  public_webhook_url_configured?: boolean
   provider_disclosure_configured: boolean
   exotel_ready_for_production: boolean
   blocking_reasons: string[]

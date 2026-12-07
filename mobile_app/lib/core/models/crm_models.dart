@@ -236,35 +236,52 @@ class CustomerItem {
     required this.id,
     required this.fullName,
     required this.primaryPhone,
+    this.alternatePhone,
     this.email,
     this.budgetMin,
     this.budgetMax,
     this.preferredLocation,
     this.preferredPropertyType,
+    this.purchasePurpose,
+    this.expectedPurchaseTimeline,
     this.requirements,
+    this.notes,
     required this.source,
     required this.contactConsent,
     required this.preferredChannel,
+    this.createdByName,
+    this.assignedToUserId,
+    this.assignedToName,
+    this.initialLeadId,
   });
 
   final String id;
   final String fullName;
   final String primaryPhone;
+  final String? alternatePhone;
   final String? email;
   final double? budgetMin;
   final double? budgetMax;
   final String? preferredLocation;
   final String? preferredPropertyType;
+  final String? purchasePurpose;
+  final String? expectedPurchaseTimeline;
   final String? requirements;
+  final String? notes;
   final String source;
   final bool contactConsent;
   final String preferredChannel;
+  final String? createdByName;
+  final String? assignedToUserId;
+  final String? assignedToName;
+  final String? initialLeadId;
 
   factory CustomerItem.fromJson(Map<String, dynamic> json) {
     return CustomerItem(
       id: json['id'] as String,
       fullName: json['full_name'] as String,
       primaryPhone: json['primary_phone'] as String,
+      alternatePhone: json['alternate_phone'] as String?,
       email: json['email'] as String?,
       budgetMin: json['budget_min'] != null
           ? parseDecimal(json['budget_min'])
@@ -274,10 +291,17 @@ class CustomerItem {
           : null,
       preferredLocation: json['preferred_location'] as String?,
       preferredPropertyType: json['preferred_property_type'] as String?,
+      purchasePurpose: json['purchase_purpose'] as String?,
+      expectedPurchaseTimeline: json['expected_purchase_timeline'] as String?,
       requirements: json['requirements'] as String?,
+      notes: json['notes'] as String?,
       source: json['source'] as String? ?? 'WALK_IN',
       contactConsent: json['contact_consent'] as bool? ?? true,
       preferredChannel: json['preferred_channel'] as String? ?? 'PHONE',
+      createdByName: json['created_by_name'] as String?,
+      assignedToUserId: json['assigned_to_user_id'] as String?,
+      assignedToName: json['assigned_to_name'] as String?,
+      initialLeadId: json['initial_lead_id'] as String?,
     );
   }
 }

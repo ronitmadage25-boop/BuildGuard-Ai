@@ -9,6 +9,59 @@ from sqlalchemy import case, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.modules.crm.models import Customer, Lead
+from app.modules.identity.models import EmployeeProfile, User
+
+
+def _salesperson_owns_customer_clause(
+    *, company_id: uuid.UUID, user_id: uuid.UUID
+):
+    return or_(
+        Customer.assigned_to_user_id == user_id,
+        exists(
+            select(Lead.id).where(
+                Lead.company_id == company_id,
+                Lead.customer_id == Customer.id,
+                Lead.assigned_to_user_id == user_id,
+            )
+        ),
+    )
+
+
+def get_customer_by_primary_phone(
+    db: Session,
+    *,
+    company_id: uuid.UUID,
+    primary_phone: str,
+) -> Customer | None:
+    return db.scalar(
+        select(Customer).where(
+            Customer.company_id == company_id,
+            Customer.primary_phone == primary_phone,
+        )
+    )
+
+
+def is_customer_accessible_by_salesperson(
+    db: Session,
+    *,
+    company_id: uuid.UUID,
+    customer: Customer,
+    user_id: uuid.UUID,
+) -> bool:
+    if customer.company_id != company_id:
+        return False
+    if customer.assigned_to_user_id == user_id:
+        return True
+    lead_match = db.scalar(
+        select(Lead.id)
+        .where(
+            Lead.company_id == company_id,
+            Lead.customer_id == customer.id,
+            Lead.assigned_to_user_id == user_id,
+        )
+        .limit(1)
+    )
+    return lead_match is not None
 
 
 def get_customer_for_user(
@@ -25,13 +78,7 @@ def get_customer_for_user(
     )
     if not is_admin:
         stmt = stmt.where(
-            exists(
-                select(Lead.id).where(
-                    Lead.company_id == company_id,
-                    Lead.customer_id == Customer.id,
-                    Lead.assigned_to_user_id == user_id,
-                )
-            )
+            _salesperson_owns_customer_clause(company_id=company_id, user_id=user_id)
         )
     return db.scalar(stmt)
 
@@ -42,6 +89,7 @@ def list_customers(
     company_id: uuid.UUID,
     is_admin: bool,
     user_id: uuid.UUID,
+    assigned_to_user_id: uuid.UUID | None = None,
     source: str | None = None,
     search: str | None = None,
     page: int = 1,
@@ -51,12 +99,12 @@ def list_customers(
 
     if not is_admin:
         stmt = stmt.where(
-            exists(
-                select(Lead.id).where(
-                    Lead.company_id == company_id,
-                    Lead.customer_id == Customer.id,
-                    Lead.assigned_to_user_id == user_id,
-                )
+            _salesperson_owns_customer_clause(company_id=company_id, user_id=user_id)
+        )
+    elif assigned_to_user_id is not None:
+        stmt = stmt.where(
+            _salesperson_owns_customer_clause(
+                company_id=company_id, user_id=assigned_to_user_id
             )
         )
 
@@ -68,6 +116,7 @@ def list_customers(
             or_(
                 Customer.full_name.ilike(term),
                 Customer.primary_phone.ilike(term),
+                Customer.alternate_phone.ilike(term),
                 Customer.email.ilike(term),
                 Customer.preferred_location.ilike(term),
             )
@@ -83,6 +132,19 @@ def list_customers(
         .all()
     )
     return list(items), int(total)
+
+
+def resolve_crm_user_names(
+    db: Session, *, company_id: uuid.UUID, user_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    if not user_ids:
+        return {}
+    rows = db.execute(
+        select(User.id, EmployeeProfile.full_name, User.email)
+        .outerjoin(EmployeeProfile, EmployeeProfile.user_id == User.id)
+        .where(User.company_id == company_id, User.id.in_(user_ids))
+    ).all()
+    return {uid: (full_name or email) for uid, full_name, email in rows}
 
 
 def get_lead_for_user(

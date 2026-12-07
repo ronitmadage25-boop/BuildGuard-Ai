@@ -51,6 +51,8 @@ class Customer(Base):
     budget_max: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     preferred_location: Mapped[str | None] = mapped_column(String(200), nullable=True)
     preferred_property_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    purchase_purpose: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    expected_purchase_timeline: Mapped[str | None] = mapped_column(String(64), nullable=True)
     requirements: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(
         String(64), nullable=False, default="WALK_IN", server_default="WALK_IN"
@@ -61,6 +63,20 @@ class Customer(Base):
     )
     preferred_channel: Mapped[str] = mapped_column(
         String(32), nullable=False, default="PHONE", server_default="PHONE"
+    )
+    assigned_to_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    assigned_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    assigned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

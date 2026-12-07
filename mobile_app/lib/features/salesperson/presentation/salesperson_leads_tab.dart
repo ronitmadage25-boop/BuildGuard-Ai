@@ -6,6 +6,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../../calling/calling_flow_helpers.dart';
+import 'salesperson_customer_sheet.dart';
 
 class SalespersonLeadsTab extends StatefulWidget {
   const SalespersonLeadsTab({super.key, required this.api});
@@ -91,14 +92,40 @@ class _SalespersonLeadsTabState extends State<SalespersonLeadsTab> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
-            'My Assigned Leads',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Only leads assigned to you are visible. Update stages, follow-ups, and site visit logs.',
-            style: TextStyle(fontSize: 12.5, color: AppColors.secondaryText),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'My Assigned Leads',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Create prospects or manage leads assigned to you. Update stages and follow-ups.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.secondaryText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              ElevatedButton.icon(
+                onPressed: () => openSalesCustomerFlow(
+                  context,
+                  api: widget.api,
+                  onCustomerSaved: (_) => _load(),
+                  onCallCompletedOrStarted: () => _load(),
+                ),
+                icon: const Icon(Icons.person_add_outlined, size: 17),
+                label: const Text('Add Customer'),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           TextField(
@@ -156,9 +183,9 @@ class _SalespersonLeadsTabState extends State<SalespersonLeadsTab> {
           else if (_leads.isEmpty)
             const EmptyStateCard(
               icon: Icons.people_outline,
-              title: 'No assigned leads right now',
+              title: 'No leads found right now',
               description:
-                  'Leads assigned to you by your administrator will appear here automatically. Access to peer leads remains restricted.',
+                  'Tap Add Customer above to register a prospect directly, or wait for administrator assignments. Peer leads remain restricted.',
             )
           else
             ..._leads.map((lead) {
@@ -429,41 +456,79 @@ class _SalesLeadDetailSheetState extends State<_SalesLeadDetailSheet> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Preference: ${lead.customer.preferredPropertyType ?? 'Any'} · ${lead.customer.requirements ?? 'No notes'}',
+                    'Preference: ${lead.customer.preferredPropertyType ?? 'Any'} · ${lead.customer.preferredLocation ?? 'Location flexible'}',
                     style: const TextStyle(
                       fontSize: 12,
                       color: AppColors.secondaryText,
                     ),
                   ),
+                  if (lead.customer.purchasePurpose != null ||
+                      lead.customer.expectedPurchaseTimeline != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Purpose: ${lead.customer.purchasePurpose != null ? formatStatusLabel(lead.customer.purchasePurpose!) : '—'} · Timeline: ${lead.customer.expectedPurchaseTimeline ?? '—'}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.secondaryText,
+                      ),
+                    ),
+                  ],
+                  if ((lead.customer.requirements ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      lead.customer.requirements!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.secondaryText,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
             const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: lead.customer.contactConsent
-                    ? () => startVerifiedBusinessCallFlow(
-                          context,
-                          api: widget.api,
-                          customerId: lead.customer.id,
-                          customerName: lead.customer.fullName,
-                          customerPhone: lead.customer.primaryPhone,
-                          leadId: lead.id,
-                          propertyUnitId: lead.interestedUnitId,
-                          onCallCreated: () {
-                            _load();
-                            widget.onUpdated();
-                          },
-                        )
-                    : null,
-                icon: const Icon(Icons.phone_in_talk, size: 18),
-                label: Text(
-                  lead.customer.contactConsent
-                      ? 'Call Customer'
-                      : 'Contact Consent Disabled',
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: lead.customer.contactConsent
+                        ? () => startVerifiedBusinessCallFlow(
+                              context,
+                              api: widget.api,
+                              customerId: lead.customer.id,
+                              customerName: lead.customer.fullName,
+                              customerPhone: lead.customer.primaryPhone,
+                              leadId: lead.id,
+                              propertyUnitId: lead.interestedUnitId,
+                              onCallCreated: () {
+                                _load();
+                                widget.onUpdated();
+                              },
+                            )
+                        : null,
+                    icon: const Icon(Icons.phone_in_talk, size: 18),
+                    label: Text(
+                      lead.customer.contactConsent
+                          ? 'Call Customer'
+                          : 'No Consent',
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => openSalesCustomerFlow(
+                    context,
+                    api: widget.api,
+                    existing: lead.customer,
+                    onCustomerSaved: (_) {
+                      _load();
+                      widget.onUpdated();
+                    },
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: const Text('Edit Buyer'),
+                ),
+              ],
             ),
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(

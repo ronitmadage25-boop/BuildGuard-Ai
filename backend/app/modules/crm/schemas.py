@@ -27,6 +27,7 @@ SalespersonAllowedLeadStatus = Literal[
     "LOST",
 ]
 PreferredChannel = Literal["PHONE", "WHATSAPP", "EMAIL", "SMS"]
+PurchasePurpose = Literal["SELF_USE", "INVESTMENT"]
 
 
 class CustomerCreateRequest(BaseModel):
@@ -39,11 +40,21 @@ class CustomerCreateRequest(BaseModel):
     budget_max: Decimal | None = Field(default=None, ge=Decimal("0"))
     preferred_location: str | None = Field(default=None, max_length=200)
     preferred_property_type: str | None = Field(default=None, max_length=64)
+    purchase_purpose: PurchasePurpose | None = None
+    expected_purchase_timeline: str | None = Field(default=None, max_length=64)
     requirements: str | None = Field(default=None, max_length=4000)
     source: str = Field(default="WALK_IN", min_length=2, max_length=64)
     notes: str | None = Field(default=None, max_length=4000)
     contact_consent: bool = True
     preferred_channel: PreferredChannel = "PHONE"
+    # Optional lead orchestration (auto-enabled for salesperson self-created customers)
+    create_lead: bool | None = None
+    interested_project_id: uuid.UUID | None = None
+    interested_unit_id: uuid.UUID | None = None
+    priority: LeadPriority = "MEDIUM"
+    next_follow_up_at: datetime | None = None
+    lead_notes: str | None = Field(default=None, max_length=4000)
+    assigned_to_user_id: uuid.UUID | None = None
 
     @field_validator("budget_min", "budget_max", mode="after")
     @classmethod
@@ -70,11 +81,24 @@ class CustomerUpdateRequest(BaseModel):
     budget_max: Decimal | None = Field(default=None, ge=Decimal("0"))
     preferred_location: str | None = Field(default=None, max_length=200)
     preferred_property_type: str | None = Field(default=None, max_length=64)
+    purchase_purpose: PurchasePurpose | None = None
+    expected_purchase_timeline: str | None = Field(default=None, max_length=64)
     requirements: str | None = Field(default=None, max_length=4000)
     source: str | None = Field(default=None, min_length=2, max_length=64)
     notes: str | None = Field(default=None, max_length=4000)
     contact_consent: bool | None = None
     preferred_channel: PreferredChannel | None = None
+
+    @field_validator("budget_min", "budget_max", mode="after")
+    @classmethod
+    def quantize_budget(cls, val: Decimal | None) -> Decimal | None:
+        return val.quantize(Decimal("0.01")) if val is not None else None
+
+
+class CustomerAssignRequest(BaseModel):
+    assigned_to_user_id: uuid.UUID
+    reassign_open_leads: bool = True
+    note: str | None = Field(default=None, max_length=1000)
 
 
 class CustomerResponse(BaseModel):
@@ -91,11 +115,20 @@ class CustomerResponse(BaseModel):
     budget_max: Decimal | None
     preferred_location: str | None
     preferred_property_type: str | None
+    purchase_purpose: str | None = None
+    expected_purchase_timeline: str | None = None
     requirements: str | None
     source: str
     notes: str | None
     contact_consent: bool
     preferred_channel: str
+    created_by_user_id: uuid.UUID | None = None
+    created_by_name: str | None = None
+    assigned_to_user_id: uuid.UUID | None = None
+    assigned_to_name: str | None = None
+    assigned_by_user_id: uuid.UUID | None = None
+    assigned_at: datetime | None = None
+    initial_lead_id: uuid.UUID | None = None
     created_at: datetime
     updated_at: datetime
 

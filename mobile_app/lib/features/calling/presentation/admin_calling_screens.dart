@@ -641,7 +641,6 @@ class _AdminCallingSettingsScreenState
   String _providerName = 'MOCK';
   bool _isEnabled = true;
   bool _kycVerified = false;
-  bool _recordingEnabled = true;
   String _channels = 'dual';
   String _noticeMode = 'IN_APP_ONLY';
   final _callerIdCtrl = TextEditingController();
@@ -683,7 +682,6 @@ class _AdminCallingSettingsScreenState
         _providerName = cfg.providerName;
         _isEnabled = cfg.isEnabled;
         _kycVerified = cfg.kycVerified;
-        _recordingEnabled = cfg.recordingEnabled;
         _channels = cfg.recordingChannels;
         _noticeMode = cfg.recordingNoticeMode;
         _callerIdCtrl.text = cfg.callerIdNumber ?? '';
@@ -787,7 +785,7 @@ class _AdminCallingSettingsScreenState
         kycVerified: _kycVerified,
         callerIdNumber: _callerIdCtrl.text,
         flowAppId: _flowIdCtrl.text,
-        recordingEnabled: _recordingEnabled,
+        recordingEnabled: true,
         recordingChannels: _channels,
         recordingNoticeMode: _noticeMode,
         recordingNoticeText: _noticeTextCtrl.text,
@@ -1074,12 +1072,11 @@ class _AdminCallingSettingsScreenState
                             value: _isEnabled,
                             onChanged: (v) => setState(() => _isEnabled = v),
                           ),
-                          SwitchListTile(
+                          const SwitchListTile(
                             contentPadding: EdgeInsets.zero,
-                            title: const Text('Record Business Calls'),
-                            value: _recordingEnabled,
-                            onChanged: (v) =>
-                                setState(() => _recordingEnabled = v),
+                            title: Text('Mandatory Call Recording (Always On)'),
+                            value: true,
+                            onChanged: null,
                           ),
                           CheckboxListTile(
                             contentPadding: EdgeInsets.zero,

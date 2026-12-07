@@ -361,7 +361,7 @@ def _resolve_company_config(
         "account_sid_ref": row.account_sid_ref,
         "exotel_subdomain": row.exotel_subdomain or settings.exotel_subdomain.strip() or "api.in.exotel.com",
         "flow_app_id": row.flow_app_id,
-        "recording_enabled": row.recording_enabled,
+        "recording_enabled": True,  # Mandatory recording compliance policy
         "recording_channels": row.recording_channels,
         "recording_notice_mode": row.recording_notice_mode,
         "recording_notice_text": row.recording_notice_text,
@@ -382,6 +382,9 @@ def _evaluate_exotel_readiness(
         settings.exotel_webhook_hmac_secret.strip()
         or settings.exotel_webhook_token.strip()
         or settings.exotel_webhook_allowed_cidrs
+    )
+    webhook_url_ok = (
+        settings.telephony_public_base_url.strip().lower().startswith("https://")
     )
     kyc_ok = bool(cfg.get("kyc_verified") or settings.exotel_kyc_verified)
 
@@ -421,6 +424,7 @@ def _evaluate_exotel_readiness(
         "creds_ok": creds_ok,
         "caller_id_ok": caller_id_ok,
         "webhook_ok": webhook_ok,
+        "webhook_url_ok": webhook_url_ok,
         "disclosure_ok": disclosure_ok,
         "kyc_ok": kyc_ok,
         "ready": ready,
@@ -498,6 +502,7 @@ def get_telephony_config_response(
         exotel_credentials_configured=readiness["creds_ok"],
         exotel_caller_id_configured=readiness["caller_id_ok"],
         webhook_security_configured=readiness["webhook_ok"],
+        public_webhook_url_configured=readiness["webhook_url_ok"],
         provider_disclosure_configured=readiness["disclosure_ok"],
         exotel_ready_for_production=readiness["ready"],
         blocking_reasons=readiness["reasons"],
@@ -560,7 +565,7 @@ def upsert_telephony_config(
     row.account_sid_ref = payload.account_sid_ref.strip() if payload.account_sid_ref else None
     row.exotel_subdomain = subdomain
     row.flow_app_id = payload.flow_app_id.strip() if payload.flow_app_id else None
-    row.recording_enabled = payload.recording_enabled
+    row.recording_enabled = True
     row.recording_channels = payload.recording_channels
     row.recording_notice_mode = payload.recording_notice_mode
     row.recording_notice_text = payload.recording_notice_text.strip()
@@ -1150,6 +1155,14 @@ def _ingest_recording_from_url(
             downloaded = provider.download_recording(
                 recording_url, max_size_bytes=settings.recording_max_size_bytes
             )
+            if downloaded.size_bytes <= 0 or (
+                downloaded.extension == "wav" and downloaded.size_bytes <= 44
+            ):
+                raise TelephonyProviderError(
+                    "Retrieved recording audio file contains no valid audio samples.",
+                    status_code=502,
+                    retryable=True,
+                )
             object_key = storage.save_bytes(
                 company_id=call.company_id,
                 category="call_recordings",

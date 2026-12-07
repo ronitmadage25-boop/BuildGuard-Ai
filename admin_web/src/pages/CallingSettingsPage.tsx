@@ -87,7 +87,6 @@ export function CallingSettingsPage() {
   const [callerIdNumber, setCallerIdNumber] = useState('')
   const [exotelSubdomain, setExotelSubdomain] = useState('api.in.exotel.com')
   const [flowAppId, setFlowAppId] = useState('')
-  const [recordingEnabled, setRecordingEnabled] = useState(true)
   const [recordingChannels, setRecordingChannels] =
     useState<RecordingChannels>('dual')
   const [noticeMode, setNoticeMode] = useState<NoticeMode>('IN_APP_ONLY')
@@ -109,7 +108,6 @@ export function CallingSettingsPage() {
     setCallerIdNumber(cfg.caller_id_number || '')
     setExotelSubdomain(cfg.exotel_subdomain || 'api.in.exotel.com')
     setFlowAppId(cfg.flow_app_id || '')
-    setRecordingEnabled(cfg.recording_enabled)
     setRecordingChannels(cfg.recording_channels)
     setNoticeMode(cfg.recording_notice_mode)
     setNoticeText(cfg.recording_notice_text)
@@ -268,7 +266,7 @@ export function CallingSettingsPage() {
         caller_id_number: callerIdNumber.trim() || null,
         exotel_subdomain: exotelSubdomain.trim() || 'api.in.exotel.com',
         flow_app_id: flowAppId.trim() || null,
-        recording_enabled: recordingEnabled,
+        recording_enabled: true,
         recording_channels: recordingChannels,
         recording_notice_mode: noticeMode,
         recording_notice_text: noticeText.trim(),
@@ -586,6 +584,10 @@ export function CallingSettingsPage() {
                 ok={config.webhook_security_configured}
               />
               <ReadinessRow
+                label="Public HTTPS Webhook URL"
+                ok={Boolean(config.public_webhook_url_configured)}
+              />
+              <ReadinessRow
                 label="Indian Entity KYC Verified"
                 ok={config.kyc_verified}
               />
@@ -718,13 +720,14 @@ export function CallingSettingsPage() {
                     />
                     Enable Business Calling for Company
                   </label>
-                  <label className="flex items-center gap-2 font-medium text-[#0F172A] cursor-pointer">
+                  <label className="flex items-center gap-2 font-medium text-[#0F172A]">
                     <input
                       type="checkbox"
-                      checked={recordingEnabled}
-                      onChange={(e) => setRecordingEnabled(e.target.checked)}
+                      checked
+                      disabled
+                      readOnly
                     />
-                    Record Connected Business Calls
+                    Mandatory Business Call Recording (Always On)
                   </label>
                   <label className="flex items-center gap-2 font-medium text-[#0F172A] cursor-pointer">
                     <input

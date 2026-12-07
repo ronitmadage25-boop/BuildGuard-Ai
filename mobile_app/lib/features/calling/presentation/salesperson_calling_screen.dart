@@ -6,6 +6,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/app_widgets.dart';
+import '../../salesperson/presentation/salesperson_customer_sheet.dart';
 import '../calling_flow_helpers.dart';
 import 'call_progress_screen.dart';
 
@@ -208,28 +209,48 @@ class _SalesDialCustomersTabState extends State<_SalesDialCustomersTab> {
                 ),
               ),
               const SizedBox(height: 16),
-              ElevatedButton.icon(
-                onPressed: cust.contactConsent
-                    ? () {
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
                         Navigator.of(ctx).pop();
-                        startVerifiedBusinessCallFlow(
+                        openSalesCustomerFlow(
                           context,
                           api: widget.api,
-                          customerId: cust.id,
-                          customerName: cust.fullName,
-                          customerPhone: cust.primaryPhone,
-                          leadId: lead?.id,
-                          propertyUnitId: lead?.interestedUnitId,
-                          onCallCreated: widget.onCallInitiated,
+                          existing: cust,
+                          onCustomerSaved: (_) => _load(),
                         );
-                      }
-                    : null,
-                icon: const Icon(Icons.phone_in_talk, size: 18),
-                label: Text(
-                  cust.contactConsent
-                      ? 'Call Customer'
-                      : 'Contact Consent Disabled',
-                ),
+                      },
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: const Text('Edit Details'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: cust.contactConsent
+                          ? () {
+                              Navigator.of(ctx).pop();
+                              startVerifiedBusinessCallFlow(
+                                context,
+                                api: widget.api,
+                                customerId: cust.id,
+                                customerName: cust.fullName,
+                                customerPhone: cust.primaryPhone,
+                                leadId: lead?.id,
+                                propertyUnitId: lead?.interestedUnitId,
+                                onCallCreated: widget.onCallInitiated,
+                              );
+                            }
+                          : null,
+                      icon: const Icon(Icons.phone_in_talk, size: 18),
+                      label: Text(
+                        cust.contactConsent ? 'Call Customer' : 'No Consent',
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -270,6 +291,36 @@ class _SalesDialCustomersTabState extends State<_SalesDialCustomersTab> {
             ),
             const SizedBox(height: 12),
           ],
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () => openSalesCustomerFlow(
+                    context,
+                    api: widget.api,
+                    onCustomerSaved: (_) => _load(),
+                    onCallCompletedOrStarted: widget.onCallInitiated,
+                  ),
+                  icon: const Icon(Icons.person_add_outlined, size: 17),
+                  label: const Text('Add Customer'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => openQuickNewNumberCallFlow(
+                    context,
+                    api: widget.api,
+                    onCustomerSaved: (_) => _load(),
+                    onCallCreated: widget.onCallInitiated,
+                  ),
+                  icon: const Icon(Icons.dialpad, size: 17),
+                  label: const Text('Quick Number Call'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           TextField(
             onChanged: (v) {
               _search = v;
@@ -277,7 +328,7 @@ class _SalesDialCustomersTabState extends State<_SalesDialCustomersTab> {
             },
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.search, size: 18),
-              hintText: 'Search assigned customer by name or phone...',
+              hintText: 'Search customer by name or phone...',
             ),
           ),
           const SizedBox(height: 12),
@@ -300,9 +351,9 @@ class _SalesDialCustomersTabState extends State<_SalesDialCustomersTab> {
           else if (_customers.isEmpty)
             const EmptyStateCard(
               icon: Icons.contacts_outlined,
-              title: 'No assigned customers found',
+              title: 'No customers ready to dial yet',
               description:
-                  'Only customers linked to your assigned leads can be dialed through Business Calling.',
+                  'Tap Add Customer or Quick Number Call above to register a prospect and start a recorded business call.',
             )
           else
             ..._customers.map((cust) {

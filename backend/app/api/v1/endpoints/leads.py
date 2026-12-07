@@ -38,12 +38,12 @@ router = APIRouter(prefix="/leads", tags=["leads"])
 def create_lead(
     payload: LeadCreateRequest,
     request: Request,
-    admin_user: User = Depends(require_admin),
+    current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db),
 ) -> LeadResponse:
     lead = service.create_lead(
         db,
-        admin_user=admin_user,
+        actor_user=current_user,
         payload=payload,
         ip_address=get_client_ip(request),
         user_agent=get_user_agent(request),

@@ -115,6 +115,7 @@ class TelephonyConfigItem {
     required this.exotelCredentialsConfigured,
     required this.exotelCallerIdConfigured,
     required this.webhookSecurityConfigured,
+    this.publicWebhookUrlConfigured = false,
     required this.providerDisclosureConfigured,
     required this.exotelReadyForProduction,
     required this.blockingReasons,
@@ -138,6 +139,7 @@ class TelephonyConfigItem {
   final bool exotelCredentialsConfigured;
   final bool exotelCallerIdConfigured;
   final bool webhookSecurityConfigured;
+  final bool publicWebhookUrlConfigured;
   final bool providerDisclosureConfigured;
   final bool exotelReadyForProduction;
   final List<String> blockingReasons;
@@ -169,6 +171,8 @@ class TelephonyConfigItem {
           json['exotel_caller_id_configured'] as bool? ?? false,
       webhookSecurityConfigured:
           json['webhook_security_configured'] as bool? ?? false,
+      publicWebhookUrlConfigured:
+          json['public_webhook_url_configured'] as bool? ?? false,
       providerDisclosureConfigured:
           json['provider_disclosure_configured'] as bool? ?? false,
       exotelReadyForProduction:

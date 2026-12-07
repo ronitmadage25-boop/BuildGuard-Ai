@@ -43,9 +43,25 @@ import type {
   LeadStatus,
   PreferredChannel,
   ProjectItem,
+  PurchasePurpose,
 } from '../types/api'
 
 const CUSTOMER_SOURCES = ['WALK_IN', 'WEBSITE', 'REFERRAL', 'BROKER', 'PHONE', 'CAMPAIGN']
+const PROPERTY_REQUIREMENT_OPTIONS = [
+  '1 RK',
+  '1 BHK',
+  '2 BHK',
+  '3 BHK',
+  '4 BHK',
+  'COMMERCIAL',
+  'OTHER',
+]
+const PURCHASE_TIMELINE_OPTIONS = [
+  'Immediate',
+  '1-3 Months',
+  '3-6 Months',
+  '6+ Months',
+]
 
 export function LeadsPage() {
   const [section, setSection] = useState<'leads' | 'customers'>('leads')
@@ -91,6 +107,7 @@ export function LeadsPage() {
       const [custRes, leadRes, empRows, projRes] = await Promise.all([
         customersApi.list({
           source: sourceFilter || undefined,
+          assigned_to_user_id: section === 'customers' ? salespersonFilter || undefined : undefined,
           search: section === 'customers' ? search.trim() || undefined : undefined,
           page: section === 'customers' ? page : 1,
           page_size: 50,
@@ -139,6 +156,7 @@ export function LeadsPage() {
     Promise.all([
       customersApi.list({
         source: sourceFilter || undefined,
+        assigned_to_user_id: section === 'customers' ? salespersonFilter || undefined : undefined,
         search: section === 'customers' ? search.trim() || undefined : undefined,
         page: section === 'customers' ? page : 1,
         page_size: 50,
@@ -417,19 +435,40 @@ export function LeadsPage() {
               </div>
             </div>
           ) : (
-            <select
-              aria-label="Filter customers by source"
-              value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value)}
-              className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A]"
-            >
-              <option value="">All Sources</option>
-              {CUSTOMER_SOURCES.map((src) => (
-                <option key={src} value={src}>
-                  {formatStatusLabel(src)}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter customers by source"
+                value={sourceFilter}
+                onChange={(e) => {
+                  setSourceFilter(e.target.value)
+                  setPage(1)
+                }}
+                className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0F172A]"
+              >
+                <option value="">All Sources</option>
+                {CUSTOMER_SOURCES.map((src) => (
+                  <option key={src} value={src}>
+                    {formatStatusLabel(src)}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter customers by owner"
+                value={salespersonFilter}
+                onChange={(e) => {
+                  setSalespersonFilter(e.target.value)
+                  setPage(1)
+                }}
+                className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0F172A]"
+              >
+                <option value="">All Owners</option>
+                {activeSalespersons.map((sp) => (
+                  <option key={sp.id} value={sp.id}>
+                    {sp.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
         </div>
       </Card>
@@ -652,9 +691,9 @@ export function LeadsPage() {
                 <tr>
                   <th className="px-4 py-3">Buyer</th>
                   <th className="px-4 py-3">Contact</th>
-                  <th className="px-4 py-3">Budget Band</th>
-                  <th className="px-4 py-3">Preference</th>
-                  <th className="px-4 py-3">Source & Consent</th>
+                  <th className="px-4 py-3">Budget &amp; Need</th>
+                  <th className="px-4 py-3">Owner &amp; Creator</th>
+                  <th className="px-4 py-3">Source &amp; Consent</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
@@ -677,15 +716,30 @@ export function LeadsPage() {
                       <p className="font-medium text-[#0F172A]">
                         {customer.primary_phone}
                       </p>
-                      <p className="text-[#64748B]">{customer.email || 'No email'}</p>
-                    </td>
-                    <td className="px-4 py-3.5 text-xs font-medium tabular-nums text-[#0F172A]">
-                      {customer.budget_min || customer.budget_max
-                        ? `${customer.budget_min ? formatINRCompact(customer.budget_min) : '—'} – ${customer.budget_max ? formatINRCompact(customer.budget_max) : '—'}`
-                        : 'Not specified'}
+                      <p className="text-[#64748B]">
+                        {customer.alternate_phone || customer.email || 'No email / alt phone'}
+                      </p>
                     </td>
                     <td className="px-4 py-3.5 text-xs text-[#0F172A]">
-                      {customer.preferred_property_type || 'Any'}
+                      <p className="font-medium tabular-nums">
+                        {customer.budget_min || customer.budget_max
+                          ? `${customer.budget_min ? formatINRCompact(customer.budget_min) : '—'} – ${customer.budget_max ? formatINRCompact(customer.budget_max) : '—'}`
+                          : 'Budget flexible'}
+                      </p>
+                      <p className="text-[#64748B]">
+                        {customer.preferred_property_type || 'Any unit'}
+                        {customer.purchase_purpose
+                          ? ` · ${formatStatusLabel(customer.purchase_purpose)}`
+                          : ''}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3.5 text-xs">
+                      <p className="font-medium text-[#0F172A]">
+                        {customer.assigned_to_name || 'Unassigned'}
+                      </p>
+                      <p className="text-[#64748B]">
+                        By {customer.created_by_name || 'Admin'}
+                      </p>
                     </td>
                     <td className="px-4 py-3.5">
                       <div className="flex flex-wrap gap-1.5">
@@ -746,78 +800,28 @@ export function LeadsPage() {
       )}
 
       {/* Customer Detail Drawer */}
-      <Drawer
-        open={Boolean(selectedCustomer)}
-        onClose={() => setSelectedCustomer(null)}
-        title={selectedCustomer?.full_name || ''}
-        subtitle={selectedCustomer ? `${selectedCustomer.primary_phone} · ${selectedCustomer.preferred_channel}` : undefined}
-      >
-        {selectedCustomer && (
-          <div className="space-y-5 text-xs">
-            <div className="flex flex-wrap gap-2">
-              <Badge tone="neutral">{formatStatusLabel(selectedCustomer.source)}</Badge>
-              <Badge tone={selectedCustomer.contact_consent ? 'success' : 'warning'}>
-                {selectedCustomer.contact_consent ? 'Contact Consent Given' : 'Consent Withheld'}
-              </Badge>
-            </div>
-            <Card className="p-4 space-y-2">
-              <div className="flex justify-between">
-                <span className="text-[#64748B]">Email</span>
-                <span className="font-medium text-[#0F172A]">{selectedCustomer.email || '—'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#64748B]">Budget</span>
-                <span className="font-medium text-[#0F172A]">
-                  {selectedCustomer.budget_min ? formatINRCompact(selectedCustomer.budget_min) : '—'} –{' '}
-                  {selectedCustomer.budget_max ? formatINRCompact(selectedCustomer.budget_max) : '—'}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#64748B]">Preferred Type</span>
-                <span className="font-medium text-[#0F172A]">
-                  {selectedCustomer.preferred_property_type || '—'}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#64748B]">Preferred Location</span>
-                <span className="font-medium text-[#0F172A]">
-                  {selectedCustomer.preferred_location || '—'}
-                </span>
-              </div>
-            </Card>
-            {selectedCustomer.requirements && (
-              <div>
-                <p className="font-semibold text-[#0F172A]">Requirements</p>
-                <p className="mt-1 text-[#64748B] leading-relaxed">
-                  {selectedCustomer.requirements}
-                </p>
-              </div>
-            )}
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                onClick={() => {
-                  setCreateLeadCustomerId(selectedCustomer.id)
-                  setSelectedCustomer(null)
-                  setCreateLeadOpen(true)
-                }}
-              >
-                Create Lead for Buyer
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setEditCustomer(selectedCustomer)
-                  setSelectedCustomer(null)
-                }}
-              >
-                Edit Profile
-              </Button>
-            </div>
-          </div>
-        )}
-      </Drawer>
+      {selectedCustomer && (
+        <CustomerDetailDrawer
+          key={selectedCustomer.id + selectedCustomer.updated_at}
+          customer={selectedCustomer}
+          salespersons={activeSalespersons}
+          onClose={() => setSelectedCustomer(null)}
+          onCreateLead={() => {
+            setCreateLeadCustomerId(selectedCustomer.id)
+            setSelectedCustomer(null)
+            setCreateLeadOpen(true)
+          }}
+          onEditProfile={() => {
+            setEditCustomer(selectedCustomer)
+            setSelectedCustomer(null)
+          }}
+          onReassigned={async (updated) => {
+            setSelectedCustomer(updated)
+            setFeedback(`Customer "${updated.full_name}" assigned cleanly.`)
+            await loadData()
+          }}
+        />
+      )}
 
       {/* Modals */}
       {(createCustomerOpen || editCustomer) && (
@@ -825,6 +829,8 @@ export function LeadsPage() {
           key={editCustomer?.id ?? 'new-customer'}
           open
           customer={editCustomer}
+          projects={projects}
+          salespersons={activeSalespersons}
           onClose={() => {
             setCreateCustomerOpen(false)
             setEditCustomer(null)
@@ -1168,19 +1174,208 @@ function LeadDetailDrawer({
   )
 }
 
+function CustomerDetailDrawer({
+  customer,
+  salespersons,
+  onClose,
+  onCreateLead,
+  onEditProfile,
+  onReassigned,
+}: {
+  customer: CustomerItem
+  salespersons: EmployeeItem[]
+  onClose: () => void
+  onCreateLead: () => void
+  onEditProfile: () => void
+  onReassigned: (updated: CustomerItem) => Promise<void>
+}) {
+  const [assigneeId, setAssigneeId] = useState(
+    customer.assigned_to_user_id || salespersons[0]?.id || '',
+  )
+  const [reassignOpenLeads, setReassignOpenLeads] = useState(true)
+  const [note, setNote] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function handleAssign(e: FormEvent) {
+    e.preventDefault()
+    if (!assigneeId) return
+    setSaving(true)
+    setError(null)
+    try {
+      const updated = await customersApi.assign(customer.id, {
+        assigned_to_user_id: assigneeId,
+        reassign_open_leads: reassignOpenLeads,
+        note: note.trim() || null,
+      })
+      setNote('')
+      await onReassigned(updated)
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'Unable to reassign customer.',
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Drawer
+      open
+      onClose={onClose}
+      title={customer.full_name}
+      subtitle={`${customer.primary_phone} · ${customer.preferred_channel}`}
+    >
+      <div className="space-y-5 text-xs">
+        {error && <AlertBanner tone="error">{error}</AlertBanner>}
+
+        <div className="flex flex-wrap gap-2">
+          <Badge tone="neutral">{formatStatusLabel(customer.source)}</Badge>
+          <Badge tone={customer.contact_consent ? 'success' : 'warning'}>
+            {customer.contact_consent ? 'Contact Consent Given' : 'Consent Withheld'}
+          </Badge>
+          {customer.purchase_purpose && (
+            <Badge tone="primary">
+              {formatStatusLabel(customer.purchase_purpose)}
+            </Badge>
+          )}
+        </div>
+
+        <Card className="p-4 space-y-2">
+          <div className="flex justify-between gap-2">
+            <span className="text-[#64748B]">Primary / Alt Phone</span>
+            <span className="font-medium text-[#0F172A]">
+              {customer.primary_phone}
+              {customer.alternate_phone ? ` / ${customer.alternate_phone}` : ''}
+            </span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-[#64748B]">Email</span>
+            <span className="font-medium text-[#0F172A]">{customer.email || '—'}</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-[#64748B]">Budget</span>
+            <span className="font-medium text-[#0F172A]">
+              {customer.budget_min ? formatINRCompact(customer.budget_min) : '—'} –{' '}
+              {customer.budget_max ? formatINRCompact(customer.budget_max) : '—'}
+            </span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-[#64748B]">Preferred Type</span>
+            <span className="font-medium text-[#0F172A]">
+              {customer.preferred_property_type || '—'}
+            </span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-[#64748B]">Preferred Location</span>
+            <span className="font-medium text-[#0F172A]">
+              {customer.preferred_location || '—'}
+            </span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-[#64748B]">Timeline</span>
+            <span className="font-medium text-[#0F172A]">
+              {customer.expected_purchase_timeline || '—'}
+            </span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-[#64748B]">Assigned To</span>
+            <span className="font-medium text-[#0F172A]">
+              {customer.assigned_to_name || 'Unassigned'}
+            </span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-[#64748B]">Created By</span>
+            <span className="font-medium text-[#0F172A]">
+              {customer.created_by_name || '—'} · {formatDateTime(customer.created_at)}
+            </span>
+          </div>
+        </Card>
+
+        {customer.requirements && (
+          <div>
+            <p className="font-semibold text-[#0F172A]">Requirements</p>
+            <p className="mt-1 text-[#64748B] leading-relaxed">
+              {customer.requirements}
+            </p>
+          </div>
+        )}
+        {customer.notes && (
+          <div>
+            <p className="font-semibold text-[#0F172A]">Notes</p>
+            <p className="mt-1 text-[#64748B] leading-relaxed">{customer.notes}</p>
+          </div>
+        )}
+
+        <form onSubmit={handleAssign} className="rounded-xl border border-[#E2E8F0] p-3.5 space-y-3">
+          <div className="flex items-center gap-2 font-semibold text-[#0F172A]">
+            <UserCheck className="h-4 w-4 text-[#2563EB]" />
+            Assign / Reassign Customer Ownership
+          </div>
+          <Select
+            id="cust-reassign-user"
+            label="Assigned Salesperson"
+            value={assigneeId}
+            onChange={(e) => setAssigneeId(e.target.value)}
+          >
+            {salespersons.map((sp) => (
+              <option key={sp.id} value={sp.id}>
+                {sp.full_name}
+              </option>
+            ))}
+          </Select>
+          <Input
+            id="cust-reassign-note"
+            label="Transfer Note (optional)"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Reason for territory / owner change"
+          />
+          <label className="flex items-center gap-2 text-xs text-[#0F172A]">
+            <input
+              type="checkbox"
+              checked={reassignOpenLeads}
+              onChange={(e) => setReassignOpenLeads(e.target.checked)}
+              className="h-4 w-4 rounded border-[#E2E8F0] text-[#2563EB]"
+            />
+            Also transfer open leads for this buyer
+          </label>
+          <Button size="sm" type="submit" isLoading={saving} disabled={!assigneeId}>
+            Save Owner Assignment
+          </Button>
+        </form>
+
+        <div className="flex gap-2">
+          <Button size="sm" onClick={onCreateLead}>
+            Create Lead for Buyer
+          </Button>
+          <Button size="sm" variant="outline" onClick={onEditProfile}>
+            Edit Profile
+          </Button>
+        </div>
+      </div>
+    </Drawer>
+  )
+}
+
 function CustomerFormModal({
   open,
   customer,
+  projects,
+  salespersons,
   onClose,
   onSaved,
 }: {
   open: boolean
   customer: CustomerItem | null
+  projects: ProjectItem[]
+  salespersons: EmployeeItem[]
   onClose: () => void
   onSaved: (customer: CustomerItem) => void
 }) {
   const [fullName, setFullName] = useState(customer?.full_name || '')
   const [primaryPhone, setPrimaryPhone] = useState(customer?.primary_phone || '')
+  const [alternatePhone, setAlternatePhone] = useState(customer?.alternate_phone || '')
   const [email, setEmail] = useState(customer?.email || '')
   const [budgetMin, setBudgetMin] = useState(
     customer?.budget_min ? String(customer.budget_min) : '',
@@ -1194,11 +1389,21 @@ function CustomerFormModal({
   const [preferredType, setPreferredType] = useState(
     customer?.preferred_property_type || '2 BHK',
   )
+  const [purchasePurpose, setPurchasePurpose] = useState<PurchasePurpose | ''>(
+    customer?.purchase_purpose || '',
+  )
+  const [expectedTimeline, setExpectedTimeline] = useState(
+    customer?.expected_purchase_timeline || '',
+  )
   const [source, setSource] = useState(customer?.source || 'WALK_IN')
   const [preferredChannel, setPreferredChannel] = useState<PreferredChannel>(
     customer?.preferred_channel || 'PHONE',
   )
   const [requirements, setRequirements] = useState(customer?.requirements || '')
+  const [notes, setNotes] = useState(customer?.notes || '')
+  const [projectId, setProjectId] = useState('')
+  const [assignedToUserId, setAssignedToUserId] = useState('')
+  const [followUpAt, setFollowUpAt] = useState('')
   const [contactConsent, setContactConsent] = useState(
     customer?.contact_consent ?? true,
   )
@@ -1210,23 +1415,32 @@ function CustomerFormModal({
     setSaving(true)
     setError(null)
     try {
-      const payload = {
+      const basePayload = {
         full_name: fullName.trim(),
+        alternate_phone: alternatePhone.trim() || null,
         email: email.trim() || null,
         budget_min: budgetMin ? Number(budgetMin) : null,
         budget_max: budgetMax ? Number(budgetMax) : null,
         preferred_location: preferredLocation.trim() || null,
         preferred_property_type: preferredType || null,
+        purchase_purpose: (purchasePurpose || null) as PurchasePurpose | null,
+        expected_purchase_timeline: expectedTimeline.trim() || null,
         requirements: requirements.trim() || null,
+        notes: notes.trim() || null,
         source,
         contact_consent: contactConsent,
         preferred_channel: preferredChannel,
       }
       const saved = customer
-        ? await customersApi.update(customer.id, payload)
+        ? await customersApi.update(customer.id, basePayload)
         : await customersApi.create({
-            ...payload,
+            ...basePayload,
             primary_phone: primaryPhone.trim(),
+            interested_project_id: projectId || null,
+            assigned_to_user_id: assignedToUserId || null,
+            next_follow_up_at: followUpAt
+              ? new Date(followUpAt).toISOString()
+              : null,
           })
       onSaved(saved)
     } catch (err) {
@@ -1265,7 +1479,14 @@ function CustomerFormModal({
           />
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Input
+            id="cust-alt-phone"
+            label="Alternative Phone"
+            value={alternatePhone}
+            onChange={(e) => setAlternatePhone(e.target.value)}
+            placeholder="+9198200..."
+          />
           <Input
             id="cust-email"
             label="Email Address"
@@ -1304,18 +1525,46 @@ function CustomerFormModal({
           />
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Select
             id="cust-type"
-            label="Preferred Unit"
+            label="Requirement"
             value={preferredType}
             onChange={(e) => setPreferredType(e.target.value)}
           >
-            <option value="1 BHK">1 BHK</option>
-            <option value="2 BHK">2 BHK</option>
-            <option value="3 BHK">3 BHK</option>
-            <option value="PENTHOUSE">Penthouse</option>
-            <option value="COMMERCIAL">Commercial</option>
+            <option value="">Unspecified</option>
+            {PROPERTY_REQUIREMENT_OPTIONS.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt === 'COMMERCIAL' ? 'Commercial' : opt === 'OTHER' ? 'Other' : opt}
+              </option>
+            ))}
+          </Select>
+
+          <Select
+            id="cust-purpose"
+            label="Purpose"
+            value={purchasePurpose}
+            onChange={(e) =>
+              setPurchasePurpose(e.target.value as PurchasePurpose | '')
+            }
+          >
+            <option value="">Select</option>
+            <option value="SELF_USE">Self-Use</option>
+            <option value="INVESTMENT">Investment</option>
+          </Select>
+
+          <Select
+            id="cust-timeline"
+            label="Timeline"
+            value={expectedTimeline}
+            onChange={(e) => setExpectedTimeline(e.target.value)}
+          >
+            <option value="">Flexible</option>
+            {PURCHASE_TIMELINE_OPTIONS.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
           </Select>
 
           <Select
@@ -1330,28 +1579,76 @@ function CustomerFormModal({
               </option>
             ))}
           </Select>
-
-          <Select
-            id="cust-channel"
-            label="Channel"
-            value={preferredChannel}
-            onChange={(e) =>
-              setPreferredChannel(e.target.value as PreferredChannel)
-            }
-          >
-            <option value="PHONE">Phone</option>
-            <option value="WHATSAPP">WhatsApp</option>
-            <option value="EMAIL">Email</option>
-            <option value="SMS">SMS</option>
-          </Select>
         </div>
+
+        {!customer && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Select
+              id="cust-project"
+              label="Interested Project"
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+            >
+              <option value="">General / Optional</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+            <Select
+              id="cust-owner"
+              label="Assign Salesperson"
+              value={assignedToUserId}
+              onChange={(e) => setAssignedToUserId(e.target.value)}
+            >
+              <option value="">Unassigned</option>
+              {salespersons.map((sp) => (
+                <option key={sp.id} value={sp.id}>
+                  {sp.full_name}
+                </option>
+              ))}
+            </Select>
+            <Input
+              id="cust-followup"
+              label="Follow-up Date"
+              type="datetime-local"
+              value={followUpAt}
+              onChange={(e) => setFollowUpAt(e.target.value)}
+            />
+          </div>
+        )}
+
+        <Select
+          id="cust-channel"
+          label="Preferred Channel"
+          value={preferredChannel}
+          onChange={(e) =>
+            setPreferredChannel(e.target.value as PreferredChannel)
+          }
+        >
+          <option value="PHONE">Phone</option>
+          <option value="WHATSAPP">WhatsApp</option>
+          <option value="EMAIL">Email</option>
+          <option value="SMS">SMS</option>
+        </Select>
 
         <Textarea
           id="cust-req"
-          label="Requirements / Notes"
+          label="Additional Requirements"
           value={requirements}
           onChange={(e) => setRequirements(e.target.value)}
           placeholder="Looking for higher floor unit with covered parking..."
+          rows={2}
+        />
+
+        <Textarea
+          id="cust-notes"
+          label="Initial Notes"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="Conversation notes or referral context..."
+          rows={2}
         />
 
         <label className="flex items-center gap-2 text-xs font-medium text-[#0F172A]">

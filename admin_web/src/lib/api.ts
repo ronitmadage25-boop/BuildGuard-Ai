@@ -697,12 +697,14 @@ export const propertiesApi = {
 export const customersApi = {
   list(params?: {
     source?: string
+    assigned_to_user_id?: string
     search?: string
     page?: number
     page_size?: number
   }): Promise<PaginatedResponse<CustomerItem>> {
     const qs = buildQuery({
       source: params?.source,
+      assigned_to_user_id: params?.assigned_to_user_id,
       search: params?.search,
       page: params?.page ?? 1,
       page_size: params?.page_size ?? 25,
@@ -730,6 +732,20 @@ export const customersApi = {
     payload: CustomerUpdatePayload,
   ): Promise<CustomerItem> {
     return apiRequest<CustomerItem>(`/api/v1/customers/${customerId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  assign(
+    customerId: string,
+    payload: {
+      assigned_to_user_id: string
+      reassign_open_leads?: boolean
+      note?: string | null
+    },
+  ): Promise<CustomerItem> {
+    return apiRequest<CustomerItem>(`/api/v1/customers/${customerId}/assign`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     })

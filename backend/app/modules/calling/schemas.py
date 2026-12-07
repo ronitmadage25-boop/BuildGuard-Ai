@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 NetworkType = Literal["OFFICE_STATIC_IP", "OFFICE_CIDR", "CORPORATE_VPN"]
@@ -75,6 +75,15 @@ class TelephonyConfigUpdateRequest(BaseModel):
     )
     retention_days: int = Field(default=180, ge=1, le=3650)
 
+    @field_validator("recording_enabled")
+    @classmethod
+    def require_mandatory_recording(cls, val: bool) -> bool:
+        if not val:
+            raise ValueError(
+                "Business call recording is mandatory and cannot be disabled."
+            )
+        return True
+
 
 class EmployeePhoneReadinessItem(BaseModel):
     user_id: uuid.UUID
@@ -104,6 +113,7 @@ class TelephonyConfigResponse(BaseModel):
     exotel_credentials_configured: bool
     exotel_caller_id_configured: bool
     webhook_security_configured: bool
+    public_webhook_url_configured: bool = False
     provider_disclosure_configured: bool
     exotel_ready_for_production: bool
     blocking_reasons: list[str]
