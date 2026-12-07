@@ -836,6 +836,20 @@ export function CallsPage() {
               </AlertBanner>
             )}
 
+            <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-[#0F172A]">
+                  AI Transcript &amp; Risk Auditing
+                </span>
+                <Badge tone="warning">
+                  {selectedCall.recording?.ai_analysis_status || 'PENDING_PHASE_6'}
+                </Badge>
+              </div>
+              <p className="mt-1 text-[#64748B]">
+                Multilingual speaker transcript and price-discrepancy verification will appear here in Phase 6 once enabled.
+              </p>
+            </div>
+
             <div>
               <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#64748B]">
                 Lifecycle &amp; Webhook Events ({selectedCall.events.length})

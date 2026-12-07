@@ -5,6 +5,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/app_widgets.dart';
+import '../../../shared/widgets/project_showcase_media.dart';
 
 class SalespersonInventoryTab extends StatefulWidget {
   const SalespersonInventoryTab({
@@ -187,58 +188,75 @@ class _SalespersonInventoryTabState extends State<SalespersonInventoryTab> {
                   onTap: () => _openUnitDetail(unit),
                   child: AppCard(
                     padding: const EdgeInsets.all(14),
-                    child: Column(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${unit.unitNumber} · ${unit.propertyType}',
+                        ProjectShowcaseMedia(
+                          api: widget.api,
+                          projectType: proj?.projectType ?? 'RESIDENTIAL',
+                          width: 72,
+                          height: 76,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${unit.unitNumber} · ${unit.propertyType}',
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  AppBadge(
+                                    label: formatStatusLabel(
+                                      unit.availabilityStatus,
+                                    ),
+                                    tone: unit.availabilityStatus == 'AVAILABLE'
+                                        ? BadgeTone.success
+                                        : unit.availabilityStatus == 'RESERVED'
+                                            ? BadgeTone.primary
+                                            : BadgeTone.neutral,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${proj?.name ?? 'Project'} · ${unit.carpetAreaSqft.toStringAsFixed(0)} sq.ft${unit.facing != null ? ' · ${unit.facing}' : ''}',
                                 style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                  color: AppColors.secondaryText,
                                 ),
                               ),
-                            ),
-                            AppBadge(
-                              label: formatStatusLabel(unit.availabilityStatus),
-                              tone: unit.availabilityStatus == 'AVAILABLE'
-                                  ? BadgeTone.success
-                                  : unit.availabilityStatus == 'RESERVED'
-                                      ? BadgeTone.primary
-                                      : BadgeTone.neutral,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${proj?.name ?? 'Project'} · ${unit.carpetAreaSqft.toStringAsFixed(0)} sq.ft${unit.facing != null ? ' · ${unit.facing}' : ''}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.secondaryText,
+                              const SizedBox(height: 8),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'Approved: ${formatINR(unit.approvedTotalPrice)}',
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.primaryBlue,
+                                    ),
+                                  ),
+                                  Text(
+                                    'v${unit.pricingVersion}',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.secondaryText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Approved: ${formatINR(unit.approvedTotalPrice)}',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primaryBlue,
-                              ),
-                            ),
-                            Text(
-                              'v${unit.pricingVersion}',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: AppColors.secondaryText,
-                              ),
-                            ),
-                          ],
                         ),
                       ],
                     ),

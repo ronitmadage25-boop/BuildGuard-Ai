@@ -9,6 +9,7 @@ import {
 
 import { Button } from '../components/ui/Button'
 import { InventoryDonutChart, LeadPipelineChart } from '../components/ui/Charts'
+import { NumberTicker, StaggerCard, StaggerSection } from '../components/ui/MotionPrimitives'
 import { AlertBanner, EmptyState } from '../components/ui/Feedback'
 import { Badge, Card, Skeleton } from '../components/ui/Primitives'
 import { ApiError, dashboardApi } from '../lib/api'
@@ -152,55 +153,75 @@ export function ReportsPage() {
       ) : !summary ? null : (
         <>
           {/* Financial Breakdown Cards */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Card className="p-5">
-              <p className="text-xs font-medium text-[#64748B]">
-                Booked Property Value
-              </p>
-              <p className="mt-2 text-2xl font-bold tabular-nums text-[#0F172A]">
-                {formatINRCompact(summary.booked_property_value_inr)}
-              </p>
-              <p className="mt-1 text-xs text-[#64748B]">
-                {formatINR(summary.booked_property_value_inr)} approved value
-              </p>
-            </Card>
-            <Card className="p-5">
-              <p className="text-xs font-medium text-[#64748B]">
-                Pending Booking Value
-              </p>
-              <p className="mt-2 text-2xl font-bold tabular-nums text-[#0F172A]">
-                {formatINRCompact(summary.pending_booking_value_inr)}
-              </p>
-              <p className="mt-1 text-xs text-[#64748B]">
-                {summary.pending_booking_approvals} awaiting admin review
-              </p>
-            </Card>
-            <Card className="p-5">
-              <p className="text-xs font-medium text-[#64748B]">
-                Requested Booking Tokens
-              </p>
-              <p className="mt-2 text-2xl font-bold tabular-nums text-[#0F172A]">
-                {formatINR(summary.requested_booking_amount_inr)}
-              </p>
-              <p className="mt-1 text-xs text-[#64748B]">
-                Submitted earnest money quotes
-              </p>
-            </Card>
-            <Card className="p-5 border-blue-200 bg-blue-50/20">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-medium text-[#64748B]">
-                  Collected Revenue
+          <StaggerSection className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StaggerCard>
+              <Card interactive className="p-5">
+                <p className="text-xs font-semibold text-[#64748B]">
+                  Booked Property Value
                 </p>
-                <IndianRupee className="h-4 w-4 text-[#2563EB]" />
-              </div>
-              <p className="mt-2 text-2xl font-bold tabular-nums text-[#0F172A]">
-                {formatINR(summary.collected_revenue_inr)}
-              </p>
-              <p className="mt-1 text-xs text-[#2563EB]">
-                Receipt ledger pending Phase 5/6 payments
-              </p>
-            </Card>
-          </div>
+                <p className="mt-2 text-2xl font-bold text-[#0F172A]">
+                  <NumberTicker
+                    value={toNumber(summary.booked_property_value_inr)}
+                    formatter={(n) => formatINRCompact(n)}
+                  />
+                </p>
+                <p className="mt-1 text-xs text-[#64748B]">
+                  {formatINR(summary.booked_property_value_inr)} approved value
+                </p>
+              </Card>
+            </StaggerCard>
+            <StaggerCard>
+              <Card interactive className="p-5">
+                <p className="text-xs font-semibold text-[#64748B]">
+                  Pending Booking Value
+                </p>
+                <p className="mt-2 text-2xl font-bold text-[#0F172A]">
+                  <NumberTicker
+                    value={toNumber(summary.pending_booking_value_inr)}
+                    formatter={(n) => formatINRCompact(n)}
+                  />
+                </p>
+                <p className="mt-1 text-xs text-[#64748B]">
+                  {summary.pending_booking_approvals} awaiting admin review
+                </p>
+              </Card>
+            </StaggerCard>
+            <StaggerCard>
+              <Card interactive className="p-5">
+                <p className="text-xs font-semibold text-[#64748B]">
+                  Requested Booking Tokens
+                </p>
+                <p className="mt-2 text-2xl font-bold text-[#0F172A]">
+                  <NumberTicker
+                    value={toNumber(summary.requested_booking_amount_inr)}
+                    formatter={(n) => formatINR(n)}
+                  />
+                </p>
+                <p className="mt-1 text-xs text-[#64748B]">
+                  Submitted earnest money quotes
+                </p>
+              </Card>
+            </StaggerCard>
+            <StaggerCard>
+              <Card interactive className="p-5 border-blue-200 bg-gradient-to-br from-blue-50/70 to-white">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold text-[#64748B]">
+                    Collected Revenue
+                  </p>
+                  <IndianRupee className="h-4 w-4 text-[#2563EB]" />
+                </div>
+                <p className="mt-2 text-2xl font-bold text-[#0F172A]">
+                  <NumberTicker
+                    value={toNumber(summary.collected_revenue_inr)}
+                    formatter={(n) => formatINR(n)}
+                  />
+                </p>
+                <p className="mt-1 text-xs font-medium text-[#2563EB]">
+                  Verified receipt ledger
+                </p>
+              </Card>
+            </StaggerCard>
+          </StaggerSection>
 
           <AlertBanner tone="info" title="Financial Accounting Distinction">
             {summary.revenue_classification_note}

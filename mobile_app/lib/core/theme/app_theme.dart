@@ -19,7 +19,7 @@ class AppTheme {
       colorScheme: const ColorScheme.light(
         primary: AppColors.primaryBlue,
         onPrimary: AppColors.white,
-        secondary: AppColors.midnightNavy,
+        secondary: AppColors.deepNavy,
         onSecondary: AppColors.white,
         surface: AppColors.white,
         onSurface: AppColors.primaryText,
@@ -32,9 +32,15 @@ class AppTheme {
         foregroundColor: AppColors.primaryText,
         systemOverlayStyle: SystemUiOverlayStyle.dark,
         elevation: 0,
-        scrolledUnderElevation: 0,
+        scrolledUnderElevation: 0.5,
         surfaceTintColor: Colors.transparent,
         centerTitle: false,
+        titleTextStyle: TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+          color: AppColors.primaryText,
+          letterSpacing: -0.25,
+        ),
       ),
       cardTheme: CardThemeData(
         color: AppColors.white,
@@ -55,11 +61,11 @@ class AppTheme {
         ),
         hintStyle: const TextStyle(
           color: Color(0xFF94A3B8),
-          fontSize: 14,
+          fontSize: 13.5,
         ),
         labelStyle: const TextStyle(
           color: AppColors.secondaryText,
-          fontSize: 14,
+          fontSize: 13.5,
           fontWeight: FontWeight.w500,
         ),
         border: OutlineInputBorder(
@@ -74,7 +80,7 @@ class AppTheme {
           borderRadius: BorderRadius.circular(AppRadius.sm),
           borderSide: const BorderSide(
             color: AppColors.primaryBlue,
-            width: 1.6,
+            width: 1.7,
           ),
         ),
         errorBorder: OutlineInputBorder(
@@ -83,7 +89,7 @@ class AppTheme {
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.sm),
-          borderSide: const BorderSide(color: AppColors.error, width: 1.6),
+          borderSide: const BorderSide(color: AppColors.error, width: 1.7),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
@@ -98,6 +104,7 @@ class AppTheme {
           textStyle: const TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
+            letterSpacing: 0.1,
           ),
         ),
       ),
@@ -120,24 +127,19 @@ class AppTheme {
         backgroundColor: AppColors.white,
         indicatorColor: AppColors.softBlue,
         elevation: 0,
-        surfaceTintColor: Colors.transparent,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
-          final isSelected = states.contains(WidgetState.selected);
+          final selected = states.contains(WidgetState.selected);
           return TextStyle(
             fontSize: 11,
-            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-            color: isSelected
-                ? AppColors.primaryBlue
-                : AppColors.secondaryText,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? AppColors.primaryBlue : AppColors.secondaryText,
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
-          final isSelected = states.contains(WidgetState.selected);
+          final selected = states.contains(WidgetState.selected);
           return IconThemeData(
-            size: 22,
-            color: isSelected
-                ? AppColors.primaryBlue
-                : AppColors.secondaryText,
+            size: 21,
+            color: selected ? AppColors.primaryBlue : AppColors.secondaryText,
           );
         }),
       ),

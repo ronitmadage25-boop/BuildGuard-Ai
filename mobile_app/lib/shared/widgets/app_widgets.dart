@@ -18,16 +18,75 @@ class BrandLogoMark extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: backgroundColor,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            backgroundColor,
+            AppColors.deepNavy,
+          ],
+        ),
         borderRadius: BorderRadius.circular(size * 0.27),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+        boxShadow: AppColors.cardShadows,
       ),
-      child: Icon(
-        Icons.apartment_outlined,
-        size: size * 0.54,
-        color: AppColors.white,
+      child: CustomPaint(
+        painter: _BrandShieldPainter(),
       ),
     );
   }
+}
+
+class _BrandShieldPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    final shieldPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.16)
+      ..style = PaintingStyle.fill;
+    final shieldStroke = Paint()
+      ..color = const Color(0xFF93C5FD)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.055
+      ..strokeJoin = StrokeJoin.round;
+
+    final shieldPath = Path()
+      ..moveTo(w * 0.5, h * 0.16)
+      ..lineTo(w * 0.22, h * 0.28)
+      ..lineTo(w * 0.22, h * 0.48)
+      ..cubicTo(w * 0.22, h * 0.67, w * 0.34, h * 0.81, w * 0.5, h * 0.86)
+      ..cubicTo(w * 0.66, h * 0.81, w * 0.78, h * 0.67, w * 0.78, h * 0.48)
+      ..lineTo(w * 0.78, h * 0.28)
+      ..close();
+
+    canvas.drawPath(shieldPath, shieldPaint);
+    canvas.drawPath(shieldPath, shieldStroke);
+
+    final towerStroke = Paint()
+      ..color = AppColors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.06
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final towerPath = Path()
+      ..moveTo(w * 0.36, h * 0.68)
+      ..lineTo(w * 0.36, h * 0.42)
+      ..lineTo(w * 0.50, h * 0.35)
+      ..lineTo(w * 0.64, h * 0.42)
+      ..lineTo(w * 0.64, h * 0.68);
+    canvas.drawPath(towerPath, towerStroke);
+    canvas.drawLine(
+      Offset(w * 0.50, h * 0.35),
+      Offset(w * 0.50, h * 0.68),
+      towerStroke,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class AppCard extends StatelessWidget {
@@ -36,11 +95,13 @@ class AppCard extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.all(16),
     this.color = AppColors.white,
+    this.borderColor = AppColors.border,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final Color color;
+  final Color borderColor;
 
   @override
   Widget build(BuildContext context) {
@@ -48,17 +109,171 @@ class AppCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: color,
         borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: AppColors.border),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x080F172A),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: borderColor),
+        boxShadow: AppColors.cardShadows,
       ),
       padding: padding,
       child: child,
+    );
+  }
+}
+
+class MonogramAvatar extends StatelessWidget {
+  const MonogramAvatar({
+    super.key,
+    required this.name,
+    this.size = 42,
+    this.backgroundColor,
+    this.foregroundColor,
+  });
+
+  final String name;
+  final double size;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = name.trim();
+    final parts = trimmed.split(RegExp(r'\s+'));
+    String initials = 'BG';
+    if (parts.isNotEmpty && parts.first.isNotEmpty) {
+      initials = parts.length > 1 && parts.last.isNotEmpty
+          ? '${parts.first[0]}${parts.last[0]}'.toUpperCase()
+          : parts.first.substring(0, parts.first.length >= 2 ? 2 : 1).toUpperCase();
+    }
+
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: backgroundColor ?? AppColors.softBlue,
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0xFFBFDBFE)),
+      ),
+      child: Text(
+        initials,
+        style: TextStyle(
+          fontSize: size * 0.36,
+          fontWeight: FontWeight.w700,
+          color: foregroundColor ?? AppColors.primaryBlue,
+          letterSpacing: -0.3,
+        ),
+      ),
+    );
+  }
+}
+
+class StaggeredEntrance extends StatelessWidget {
+  const StaggeredEntrance({
+    super.key,
+    required this.child,
+    this.delayIndex = 0,
+  });
+
+  final Widget child;
+  final int delayIndex;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduced) return child;
+
+    final durationMs = 200 + (delayIndex.clamp(0, 6) * 35);
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: Duration(milliseconds: durationMs),
+      curve: Curves.easeOutCubic,
+      builder: (_, value, childWidget) => Opacity(
+        opacity: value,
+        child: Transform.translate(
+          offset: Offset(0, (1 - value) * 8),
+          child: childWidget,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+class AnimatedCounterText extends StatelessWidget {
+  const AnimatedCounterText({
+    super.key,
+    required this.value,
+    this.style,
+    this.formatter,
+  });
+
+  final num value;
+  final TextStyle? style;
+  final String Function(num)? formatter;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduced) {
+      return Text(
+        formatter != null ? formatter!(value) : value.round().toString(),
+        style: style,
+      );
+    }
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: value.toDouble()),
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+      builder: (_, animValue, _) => Text(
+        formatter != null ? formatter!(animValue) : animValue.round().toString(),
+        style: style,
+      ),
+    );
+  }
+}
+
+class AnimatedProgressBar extends StatelessWidget {
+  const AnimatedProgressBar({
+    super.key,
+    required this.percent,
+    this.height = 8,
+    this.color = AppColors.primaryBlue,
+  });
+
+  final double percent;
+  final double height;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final clamped = (percent.clamp(0, 100)) / 100.0;
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final fullWidth = constraints.maxWidth.isFinite ? constraints.maxWidth : 120.0;
+        return Container(
+          height: height,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: AppColors.softNavy,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          alignment: Alignment.centerLeft,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 0, end: clamped),
+            duration: const Duration(milliseconds: 420),
+            curve: Curves.easeOutCubic,
+            builder: (_, val, _) => Container(
+              height: height,
+              width: fullWidth * val,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [color, AppColors.brightBlue],
+                ),
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -226,7 +441,7 @@ class SkeletonBox extends StatelessWidget {
     super.key,
     this.width = double.infinity,
     this.height = 16,
-    this.radius = 6,
+    this.radius = 8,
   });
 
   final double width;
@@ -239,7 +454,9 @@ class SkeletonBox extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: const Color(0xFFE2E8F0),
+        gradient: const LinearGradient(
+          colors: [Color(0xFFE2E8F0), Color(0xFFF1F5F9), Color(0xFFE2E8F0)],
+        ),
         borderRadius: BorderRadius.circular(radius),
       ),
     );
@@ -272,14 +489,14 @@ class EmptyStateCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 44,
+                height: 44,
                 decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.border),
+                  color: AppColors.softBlue,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFBFDBFE)),
                 ),
-                child: Icon(icon, size: 20, color: AppColors.primaryBlue),
+                child: Icon(icon, size: 22, color: AppColors.primaryBlue),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -290,7 +507,7 @@ class EmptyStateCard extends StatelessWidget {
                       title,
                       style: const TextStyle(
                         fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: AppColors.primaryText,
                       ),
                     ),
@@ -359,13 +576,7 @@ class MoreMenuTile extends StatelessWidget {
             border: Border.all(
               color: isDestructive ? const Color(0xFFFECACA) : AppColors.border,
             ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x060F172A),
-                blurRadius: 6,
-                offset: Offset(0, 2),
-              ),
-            ],
+            boxShadow: AppColors.cardShadows,
           ),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           child: Row(
@@ -375,7 +586,7 @@ class MoreMenuTile extends StatelessWidget {
                 height: 42,
                 decoration: BoxDecoration(
                   color: iconBg,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(11),
                 ),
                 child: Icon(icon, size: 20, color: iconColor),
               ),
@@ -428,21 +639,35 @@ Future<void> confirmAndSignOut(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Sign out of BuildGuard AI?'),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      title: const Row(
+        children: [
+          Icon(Icons.logout, size: 20, color: AppColors.error),
+          SizedBox(width: 8),
+          Text(
+            'Sign out of BuildGuard AI?',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
       content: const Text(
         'Your current session token on this device will be revoked immediately.',
+        style: TextStyle(fontSize: 13.5, color: AppColors.secondaryText),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(false),
           child: const Text('Cancel'),
         ),
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: const Text(
-            'Sign Out',
-            style: TextStyle(color: AppColors.error),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.error,
+            minimumSize: const Size(0, 40),
           ),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Sign Out'),
         ),
       ],
     ),

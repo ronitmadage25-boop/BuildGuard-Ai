@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   ArrowRight,
-  Building,
   Calendar,
   FolderKanban,
   MapPin,
@@ -11,6 +10,7 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
+import { getProjectShowcaseImage } from '../assets'
 import { ProtectedImage } from '../components/ProtectedImage'
 import { Button } from '../components/ui/Button'
 import { AlertBanner, EmptyState } from '../components/ui/Feedback'
@@ -306,9 +306,14 @@ export function ProjectsPage() {
                       className="h-full w-full"
                     />
                   ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center bg-slate-900 text-slate-400">
-                      <Building className="h-8 w-8 stroke-[1.5]" />
-                      <span className="mt-2 text-xs font-medium text-slate-300">
+                    <div className="relative h-full w-full">
+                      <img
+                        src={getProjectShowcaseImage(project.project_type)}
+                        alt={`${project.name} exterior`}
+                        className="h-full w-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#0F172A]/80 via-[#0F172A]/20 to-transparent" />
+                      <span className="absolute bottom-3 left-3 text-xs font-semibold text-white">
                         {formatStatusLabel(project.project_type)} Development
                       </span>
                     </div>

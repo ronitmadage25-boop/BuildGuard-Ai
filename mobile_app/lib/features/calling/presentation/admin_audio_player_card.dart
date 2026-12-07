@@ -379,6 +379,34 @@ class _AdminRecordingPlayerCardState extends State<AdminRecordingPlayerCard> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: List.generate(26, (idx) {
+                      final ratio = maxMs > 0 ? posMs / maxMs : 0.0;
+                      final active = idx / 26 <= ratio && _audioLoaded;
+                      final h = 6.0 + ((idx * 11) % 18);
+                      return Container(
+                        width: 4,
+                        height: h,
+                        decoration: BoxDecoration(
+                          color: active
+                              ? AppColors.primaryBlue
+                              : const Color(0xFFCBD5E1),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Decorative audio bar · Admin playback verified by Bearer auth',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: AppColors.secondaryText,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

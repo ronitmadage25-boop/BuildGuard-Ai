@@ -31,6 +31,7 @@ class _SalespersonShellState extends State<SalespersonShell> {
   int _selectedIndex = 0;
 
   SalespersonStatsSummary? _stats;
+  List<LeadItem> _upcomingTasks = const [];
   bool _loading = true;
   String? _error;
 
@@ -46,8 +47,20 @@ class _SalespersonShellState extends State<SalespersonShell> {
       _error = null;
     });
     try {
-      final stats = await widget.authController.api.getSalespersonDashboardStats();
-      if (mounted) setState(() => _stats = stats);
+      final results = await Future.wait([
+        widget.authController.api.getSalespersonDashboardStats(),
+        widget.authController.api.listLeads(pageSize: 8),
+      ]);
+      if (!mounted) return;
+      final stats = results[0] as SalespersonStatsSummary;
+      final leads = (results[1] as PaginatedList<LeadItem>).items;
+      setState(() {
+        _stats = stats;
+        _upcomingTasks = leads
+            .where((l) => !['CONVERTED', 'LOST'].contains(l.status))
+            .take(4)
+            .toList();
+      });
     } on ApiException catch (err) {
       if (mounted) setState(() => _error = err.message);
     } catch (_) {
@@ -66,16 +79,81 @@ class _SalespersonShellState extends State<SalespersonShell> {
     );
   }
 
+  void _showFollowUpNotifications() {
+    final overdue = _stats?.overdueFollowUps ?? 0;
+    final upcoming = _stats?.upcomingFollowUps ?? 0;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: AppColors.softBlue,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.notifications_outlined,
+                    size: 19,
+                    color: AppColors.primaryBlue,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Follow-Ups & Reminders',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            AppBanner(
+              tone: overdue > 0 ? BannerTone.warning : BannerTone.info,
+              title: overdue > 0
+                  ? '$overdue Overdue Follow-Up(s)'
+                  : '$upcoming Upcoming Follow-Up(s)',
+              message:
+                  'Review scheduled callbacks and site visits inside Assigned Leads.',
+            ),
+            const SizedBox(height: 14),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                setState(() => _selectedIndex = 1);
+              },
+              child: const Text('Go to Leads & Follow-Ups'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = widget.user;
     final api = widget.authController.api;
+    final alertCount =
+        (_stats?.overdueFollowUps ?? 0) + (_stats?.upcomingFollowUps ?? 0);
 
     final pages = [
       _SalesHomeTab(
         user: user,
         api: api,
         stats: _stats,
+        tasks: _upcomingTasks,
         loading: _loading,
         error: _error,
         onRefresh: _loadStats,
@@ -105,7 +183,7 @@ class _SalespersonShellState extends State<SalespersonShell> {
         ),
         title: Row(
           children: [
-            const BrandLogoMark(size: 32),
+            const BrandLogoMark(size: 34),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -133,9 +211,32 @@ class _SalespersonShellState extends State<SalespersonShell> {
             ),
           ],
         ),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: 16),
+        actions: [
+          IconButton(
+            tooltip: 'Follow-ups & Alerts',
+            onPressed: _showFollowUpNotifications,
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const Icon(Icons.notifications_outlined, size: 22),
+                if (alertCount > 0)
+                  Positioned(
+                    right: -2,
+                    top: -2,
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: const BoxDecoration(
+                        color: AppColors.error,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(right: 14),
             child: AppBadge(label: 'SALESPERSON', tone: BadgeTone.primary),
           ),
         ],
@@ -152,6 +253,13 @@ class _SalespersonShellState extends State<SalespersonShell> {
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           border: Border(top: BorderSide(color: AppColors.border)),
+          boxShadow: [
+            BoxShadow(
+              color: Color(0x0A0F172A),
+              blurRadius: 10,
+              offset: Offset(0, -2),
+            ),
+          ],
         ),
         child: NavigationBar(
           selectedIndex: _selectedIndex,
@@ -195,6 +303,7 @@ class _SalesHomeTab extends StatelessWidget {
     required this.user,
     required this.api,
     required this.stats,
+    required this.tasks,
     required this.loading,
     required this.error,
     required this.onRefresh,
@@ -205,11 +314,19 @@ class _SalesHomeTab extends StatelessWidget {
   final AuthenticatedUser user;
   final ApiClient api;
   final SalespersonStatsSummary? stats;
+  final List<LeadItem> tasks;
   final bool loading;
   final String? error;
   final Future<void> Function() onRefresh;
   final void Function(int) onNavigateTab;
   final void Function(SalesMoreSection) onOpenMore;
+
+  String _greeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good Morning';
+    if (hour < 17) return 'Good Afternoon';
+    return 'Good Evening';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -218,37 +335,135 @@ class _SalesHomeTab extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.midnightNavy,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          StaggeredEntrance(
+            delayIndex: 0,
+            child: Row(
               children: [
-                const AppBadge(
-                  label: 'Salesperson Workspace',
-                  tone: BadgeTone.primary,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  user.displayName,
-                  style: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.white,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${user.company.name} · ${user.email}',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: Color(0xFFCBD5E1),
+                MonogramAvatar(name: user.displayName, size: 46),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${_greeting()}, ${user.displayName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryText,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        user.profile?.designation?.isNotEmpty == true
+                            ? user.profile!.designation!
+                            : 'Sales Executive · ${user.company.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.secondaryText,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          StaggeredEntrance(
+            delayIndex: 1,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: AppColors.primaryCardGradient,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                boxShadow: AppColors.elevatedShadows,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                children: [
+                  Positioned(
+                    right: -12,
+                    top: -12,
+                    bottom: -12,
+                    width: 145,
+                    child: Opacity(
+                      opacity: 0.16,
+                      child: Image.asset(
+                        'assets/images/property_residential.jpg',
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: const Text(
+                                'Sales Pipeline Overview',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.white,
+                                ),
+                              ),
+                            ),
+                            const Icon(
+                              Icons.trending_up_rounded,
+                              color: Color(0xFF93C5FD),
+                              size: 20,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Approved Booked Value',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFFDBEAFE),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          formatINRCompact(stats?.bookedPropertyValueInr ?? 0),
+                          style: const TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.white,
+                            letterSpacing: -0.6,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${stats?.approvedBookings ?? 0} approved bookings · ${stats?.activeLeads ?? 0} active prospects',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFFDBEAFE),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -282,158 +497,239 @@ class _SalesHomeTab extends StatelessWidget {
               ),
               const SizedBox(height: 12),
             ],
-            Row(
-              children: [
-                Expanded(
-                  child: _statCard(
-                    'Assigned Leads',
-                    '${stats?.assignedLeadsTotal ?? 0}',
-                    '${stats?.activeLeads ?? 0} active · ${stats?.convertedLeads ?? 0} won',
-                    () => onNavigateTab(1),
+            StaggeredEntrance(
+              delayIndex: 2,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _statCard(
+                      'Assigned Leads',
+                      stats?.assignedLeadsTotal ?? 0,
+                      '${stats?.activeLeads ?? 0} active · ${stats?.convertedLeads ?? 0} won',
+                      Icons.people_outline,
+                      AppColors.primaryBlue,
+                      () => onNavigateTab(1),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _statCard(
-                    'Follow-Ups',
-                    '${stats?.upcomingFollowUps ?? 0}',
-                    '${stats?.overdueFollowUps ?? 0} overdue',
-                    () => onNavigateTab(1),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _statCard(
+                      'Follow-Ups',
+                      stats?.upcomingFollowUps ?? 0,
+                      '${stats?.overdueFollowUps ?? 0} overdue',
+                      Icons.event_available_outlined,
+                      AppColors.warning,
+                      () => onNavigateTab(1),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 12),
+            StaggeredEntrance(
+              delayIndex: 3,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _statCard(
+                      'Booking Requests',
+                      stats?.pendingBookings ?? 0,
+                      '${stats?.approvedBookings ?? 0} approved',
+                      Icons.assignment_turned_in_outlined,
+                      AppColors.success,
+                      () => onNavigateTab(3),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _statCardText(
+                      'Collected',
+                      formatINRCompact(stats?.collectedRevenueInr ?? 0),
+                      'Booking receipts',
+                      Icons.account_balance_wallet_outlined,
+                      AppColors.deepNavy,
+                      () => onNavigateTab(3),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'Quick Actions',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primaryText,
+              ),
+            ),
+            const SizedBox(height: 10),
+            StaggeredEntrance(
+              delayIndex: 4,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _quickActionTile(
+                      icon: Icons.person_add_outlined,
+                      label: 'Add Customer',
+                      subtitle: 'Capture buyer',
+                      bgColor: AppColors.softBlue,
+                      iconColor: AppColors.primaryBlue,
+                      onTap: () => openSalesCustomerFlow(
+                        context,
+                        api: api,
+                        onCustomerSaved: (_) => onRefresh(),
+                        onCallCompletedOrStarted: () =>
+                            onOpenMore(SalesMoreSection.calling),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _quickActionTile(
+                      icon: Icons.dialpad,
+                      label: 'Quick Call',
+                      subtitle: 'Dial & record',
+                      bgColor: AppColors.softSuccess,
+                      iconColor: AppColors.success,
+                      onTap: () => openQuickNewNumberCallFlow(
+                        context,
+                        api: api,
+                        onCustomerSaved: (_) => onRefresh(),
+                        onCallCreated: () =>
+                            onOpenMore(SalesMoreSection.calling),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            StaggeredEntrance(
+              delayIndex: 4,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _quickActionTile(
+                      icon: Icons.phone_in_talk_outlined,
+                      label: 'Business Calling',
+                      subtitle: 'Verified office line',
+                      bgColor: AppColors.softNavy,
+                      iconColor: AppColors.deepNavy,
+                      onTap: () => onOpenMore(SalesMoreSection.calling),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _quickActionTile(
+                      icon: Icons.apartment_outlined,
+                      label: 'View Inventory',
+                      subtitle: 'Approved flat rates',
+                      bgColor: AppColors.softWarning,
+                      iconColor: const Color(0xFFB45309),
+                      onTap: () => onNavigateTab(2),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
             Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Expanded(
-                  child: _statCard(
-                    'Booking Requests',
-                    '${stats?.pendingBookings ?? 0}',
-                    '${stats?.approvedBookings ?? 0} approved',
-                    () => onNavigateTab(3),
+                const Text(
+                  'Active Follow-Up Queue',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryText,
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _statCard(
-                    'Booked Value',
-                    formatINRCompact(stats?.bookedPropertyValueInr),
-                    'Approved flat value',
-                    () => onNavigateTab(3),
-                  ),
+                TextButton(
+                  onPressed: () => onNavigateTab(1),
+                  child: const Text('See All'),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            AppCard(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Site Construction & Photos',
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
+            if (tasks.isEmpty)
+              const EmptyStateCard(
+                icon: Icons.task_alt_outlined,
+                title: 'No open tasks right now',
+                description:
+                    'Add a new customer or review your pipeline under Leads.',
+              )
+            else
+              ...tasks.map(
+                (lead) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: AppCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: InkWell(
+                      onTap: () => onNavigateTab(1),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: lead.priority == 'HIGH'
+                                  ? AppColors.softError
+                                  : AppColors.softBlue,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.schedule_outlined,
+                              size: 18,
+                              color: lead.priority == 'HIGH'
+                                  ? AppColors.error
+                                  : AppColors.primaryBlue,
+                            ),
                           ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Upload site photos for assigned projects',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.secondaryText,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  lead.notes?.isNotEmpty == true
+                                      ? lead.notes!
+                                      : '${formatStatusLabel(lead.status)} Prospect Follow-Up',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.primaryText,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  lead.nextFollowUpAt != null
+                                      ? 'Due ${formatDateTime(lead.nextFollowUpAt)}'
+                                      : 'Stage: ${formatStatusLabel(lead.status)}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.secondaryText,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                          AppBadge(
+                            label: formatStatusLabel(lead.priority),
+                            tone: lead.priority == 'HIGH'
+                                ? BadgeTone.error
+                                : BadgeTone.primary,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  OutlinedButton(
-                    onPressed: () => onOpenMore(SalesMoreSection.construction),
-                    child: const Text('Open'),
-                  ),
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            AppCard(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'New Buyer Onboarding',
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Register a prospect and optionally call immediately',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.secondaryText,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: () => openSalesCustomerFlow(
-                      context,
-                      api: api,
-                      onCustomerSaved: (_) => onRefresh(),
-                      onCallCompletedOrStarted: () => onRefresh(),
-                    ),
-                    icon: const Icon(Icons.person_add_outlined, size: 17),
-                    label: const Text('Add Customer'),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            AppCard(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Business Calling',
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Dial your customers on office network & view logs',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.secondaryText,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  OutlinedButton(
-                    onPressed: () => onOpenMore(SalesMoreSection.calling),
-                    child: const Text('Open'),
-                  ),
-                ],
-              ),
-            ),
           ],
         ],
       ),
@@ -441,43 +737,224 @@ class _SalesHomeTab extends StatelessWidget {
   }
 
   Widget _statCard(
-    String title,
-    String value,
-    String sub,
+    String label,
+    int numericValue,
+    String caption,
+    IconData icon,
+    Color tint,
     VoidCallback onTap,
   ) {
-    return InkWell(
+    return Material(
+      color: AppColors.white,
       borderRadius: BorderRadius.circular(AppRadius.md),
-      onTap: onTap,
-      child: AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 12.5,
-                color: AppColors.secondaryText,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: AppColors.border),
+            boxShadow: AppColors.cardShadows,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, size: 17, color: tint),
+                  ),
+                  const Icon(
+                    Icons.arrow_forward_ios,
+                    size: 12,
+                    color: AppColors.secondaryText,
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: AppColors.primaryText,
+              const SizedBox(height: 10),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.secondaryText,
+                ),
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              sub,
-              style: const TextStyle(
-                fontSize: 11.5,
-                color: AppColors.secondaryText,
+              const SizedBox(height: 4),
+              AnimatedCounterText(
+                value: numericValue,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primaryText,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 4),
+              Text(
+                caption,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.secondaryText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statCardText(
+    String label,
+    String valueText,
+    String caption,
+    IconData icon,
+    Color tint,
+    VoidCallback onTap,
+  ) {
+    return Material(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: AppColors.border),
+            boxShadow: AppColors.cardShadows,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: tint.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, size: 17, color: tint),
+                  ),
+                  const Icon(
+                    Icons.arrow_forward_ios,
+                    size: 12,
+                    color: AppColors.secondaryText,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.secondaryText,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                valueText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primaryText,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                caption,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.secondaryText,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _quickActionTile({
+    required IconData icon,
+    required String label,
+    required String subtitle,
+    required Color bgColor,
+    required Color iconColor,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: AppColors.border),
+            boxShadow: AppColors.cardShadows,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: bgColor,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(icon, size: 20, color: iconColor),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryText,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.secondaryText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

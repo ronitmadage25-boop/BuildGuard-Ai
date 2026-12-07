@@ -5,6 +5,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/app_widgets.dart';
+import '../../../shared/widgets/project_showcase_media.dart';
 
 class AdminInventoryTab extends StatefulWidget {
   const AdminInventoryTab({super.key, required this.api});
@@ -242,56 +243,75 @@ class _AdminInventoryTabState extends State<AdminInventoryTab> {
                     onTap: () => _openUnitDetail(unit),
                     child: AppCard(
                       padding: const EdgeInsets.all(14),
-                      child: Column(
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '${unit.unitNumber} · ${unit.propertyType}',
+                          ProjectShowcaseMedia(
+                            api: widget.api,
+                            projectType: proj?.projectType ?? 'RESIDENTIAL',
+                            width: 72,
+                            height: 76,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${unit.unitNumber} · ${unit.propertyType}',
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primaryText,
+                                        ),
+                                      ),
+                                    ),
+                                    AppBadge(
+                                      label: formatStatusLabel(
+                                        unit.availabilityStatus,
+                                      ),
+                                      tone: _availabilityTone(
+                                        unit.availabilityStatus,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${proj?.name ?? 'Project'} · ${unit.carpetAreaSqft.toStringAsFixed(0)} sq.ft · v${unit.pricingVersion}',
                                   style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.primaryText,
+                                    fontSize: 12,
+                                    color: AppColors.secondaryText,
                                   ),
                                 ),
-                              ),
-                              AppBadge(
-                                label: formatStatusLabel(unit.availabilityStatus),
-                                tone: _availabilityTone(unit.availabilityStatus),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${proj?.name ?? 'Project'} · ${unit.carpetAreaSqft.toStringAsFixed(0)} sq.ft · v${unit.pricingVersion}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.secondaryText,
+                                const SizedBox(height: 10),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      formatINR(unit.approvedTotalPrice),
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.primaryBlue,
+                                      ),
+                                    ),
+                                    Text(
+                                      formatINRCompact(unit.approvedTotalPrice),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.secondaryText,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                formatINR(unit.approvedTotalPrice),
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.primaryBlue,
-                                ),
-                              ),
-                              Text(
-                                formatINRCompact(unit.approvedTotalPrice),
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.secondaryText,
-                                ),
-                              ),
-                            ],
                           ),
                         ],
                       ),

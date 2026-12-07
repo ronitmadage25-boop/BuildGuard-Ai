@@ -370,6 +370,8 @@ class _SalesDialCustomersTabState extends State<_SalesDialCustomersTab> {
                       children: [
                         Row(
                           children: [
+                            MonogramAvatar(name: cust.fullName, size: 40),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,

@@ -439,26 +439,32 @@ class _SalesCustomerFormSheetState extends State<_SalesCustomerFormSheet> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: _propertyRequirementOptions.contains(_propertyType)
-                      ? _propertyType
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Property Requirement (Optional)',
+                const Text(
+                  'Property Requirement (Optional)',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.secondaryText,
                   ),
-                  items: _propertyRequirementOptions
-                      .map(
-                        (opt) => DropdownMenuItem(
-                          value: opt,
-                          child: Text(opt == 'COMMERCIAL'
-                              ? 'Commercial'
-                              : opt == 'OTHER'
-                                  ? 'Other'
-                                  : opt),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) => setState(() => _propertyType = v),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: _propertyRequirementOptions.map((opt) {
+                    final label = opt == 'COMMERCIAL'
+                        ? 'Commercial'
+                        : opt == 'OTHER'
+                            ? 'Other'
+                            : opt;
+                    return ChoiceChip(
+                      label: Text(label),
+                      selected: _propertyType == opt,
+                      onSelected: (selected) => setState(
+                        () => _propertyType = selected ? opt : null,
+                      ),
+                    );
+                  }).toList(),
                 ),
                 const SizedBox(height: 10),
                 Row(

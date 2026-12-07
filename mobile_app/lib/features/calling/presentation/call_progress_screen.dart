@@ -173,14 +173,19 @@ class _CallProgressScreenState extends State<CallProgressScreen>
                 AppBanner(tone: BannerTone.error, message: _error!),
                 const SizedBox(height: 12),
               ],
-              AppCard(
-                color: AppColors.midnightNavy,
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  gradient: AppColors.navyHeaderGradient,
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  boxShadow: AppColors.elevatedShadows,
+                ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
+                      alignment: WrapAlignment.center,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         AppBadge(
@@ -189,7 +194,7 @@ class _CallProgressScreenState extends State<CallProgressScreen>
                         ),
                         if (_call.isSimulated)
                           const AppBadge(
-                            label: 'SIMULATED',
+                            label: 'MOCK CALL',
                             tone: BadgeTone.warning,
                           )
                         else
@@ -199,18 +204,40 @@ class _CallProgressScreenState extends State<CallProgressScreen>
                           ),
                       ],
                     ),
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: _call.isTerminal
+                              ? AppColors.success.withValues(alpha: 0.45)
+                              : AppColors.brightBlue.withValues(alpha: 0.55),
+                          width: 2,
+                        ),
+                      ),
+                      child: MonogramAvatar(
+                        name: widget.customerName,
+                        size: 64,
+                        backgroundColor: const Color(0xFF1E3A8A),
+                        foregroundColor: AppColors.white,
+                      ),
+                    ),
                     const SizedBox(height: 12),
                     Text(
                       widget.customerName,
+                      textAlign: TextAlign.center,
                       style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
                         color: AppColors.white,
+                        letterSpacing: -0.3,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'Customer: ${_call.toNumberMasked} · Your line: ${_call.fromNumberMasked}',
+                      textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 12.5,
                         color: Color(0xFFCBD5E1),
@@ -221,11 +248,32 @@ class _CallProgressScreenState extends State<CallProgressScreen>
                       Text(
                         'Business Caller ID: ${_call.callerIdNumber}',
                         style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF94A3B8),
+                          fontSize: 11.5,
+                          color: Color(0xFF93C5FD),
                         ),
                       ),
                     ],
+                    const SizedBox(height: 14),
+                    // Decorative visual pulse bar indicator (simulation/backend state only)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(14, (i) {
+                        final h = _call.isTerminal
+                            ? 6.0
+                            : (10.0 + ((i * 7) % 16));
+                        return Container(
+                          width: 3,
+                          height: h,
+                          margin: const EdgeInsets.symmetric(horizontal: 2),
+                          decoration: BoxDecoration(
+                            color: _call.isTerminal
+                                ? const Color(0xFF475569)
+                                : AppColors.brightBlue,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        );
+                      }),
+                    ),
                     const SizedBox(height: 14),
                     Row(
                       children: [

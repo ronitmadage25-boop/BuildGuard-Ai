@@ -197,59 +197,83 @@ class _SalespersonLeadsTabState extends State<SalespersonLeadsTab> {
                   onTap: () => _openLeadDetail(lead),
                   child: AppCard(
                     padding: const EdgeInsets.all(14),
-                    child: Column(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                cust?.fullName ?? 'Assigned Buyer',
+                        MonogramAvatar(
+                          name: cust?.fullName ?? 'Assigned Buyer',
+                          size: 42,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      cust?.fullName ?? 'Assigned Buyer',
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  AppBadge(
+                                    label: formatStatusLabel(lead.status),
+                                    tone: lead.status == 'CONVERTED'
+                                        ? BadgeTone.success
+                                        : lead.status == 'LOST'
+                                            ? BadgeTone.error
+                                            : BadgeTone.primary,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${cust?.primaryPhone ?? ''} · ${cust?.preferredPropertyType ?? 'Requirement Pending'}',
                                 style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                  color: AppColors.secondaryText,
                                 ),
                               ),
-                            ),
-                            AppBadge(
-                              label: formatStatusLabel(lead.status),
-                              tone: lead.status == 'CONVERTED'
-                                  ? BadgeTone.success
-                                  : lead.status == 'LOST'
-                                      ? BadgeTone.error
-                                      : BadgeTone.primary,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${cust?.primaryPhone ?? ''} · ${cust?.preferredPropertyType ?? 'Requirement Pending'}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.secondaryText,
+                              if (cust?.budgetMax != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Budget up to ${formatINRCompact(cust!.budgetMax)}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                              if (lead.nextFollowUpAt != null) ...[
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.schedule,
+                                      size: 13,
+                                      color: AppColors.primaryBlue,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: Text(
+                                        'Follow-up: ${formatDateTime(lead.nextFollowUpAt)}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.primaryBlue,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                        if (cust?.budgetMax != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            'Budget up to ${formatINRCompact(cust!.budgetMax)}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                        if (lead.nextFollowUpAt != null) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            'Follow-up: ${formatDateTime(lead.nextFollowUpAt)}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.primaryBlue,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ),

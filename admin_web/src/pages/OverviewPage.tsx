@@ -10,15 +10,28 @@ import {
   FolderKanban,
   HardHat,
   IndianRupee,
+  PhoneCall,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Users,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
+import { getProjectShowcaseImage, heroResidenceImg } from '../assets'
 import { Button } from '../components/ui/Button'
-import { InventoryDonutChart, LeadPipelineChart } from '../components/ui/Charts'
+import {
+  InventoryDonutChart,
+  LeadPipelineChart,
+  ProjectProgressBarChart,
+} from '../components/ui/Charts'
 import { AlertBanner, EmptyState } from '../components/ui/Feedback'
+import {
+  AnimatedProgressBar,
+  NumberTicker,
+  StaggerCard,
+  StaggerSection,
+} from '../components/ui/MotionPrimitives'
 import { Badge, Card, Skeleton } from '../components/ui/Primitives'
 import { useAuth } from '../context/useAuth'
 import {
@@ -42,21 +55,6 @@ import type {
   ProjectItem,
   ReadinessResponse,
 } from '../types/api'
-
-const FUTURE_MODULES = [
-  {
-    name: 'Office-Gated Business Calling',
-    phase: 'Phase 5',
-    description: 'Authorized office-network calling and immutable recording archival.',
-    to: '/calls',
-  },
-  {
-    name: 'AI Insights & Price Alerts',
-    phase: 'Phase 6',
-    description: 'Hindi/Marathi/English transcription and human-reviewed price alerts.',
-    to: '/ai-insights',
-  },
-]
 
 export function OverviewPage() {
   const { user } = useAuth()
@@ -153,36 +151,41 @@ export function OverviewPage() {
   const bookedAndSoldCount =
     (summary?.booked_units ?? 0) + (summary?.sold_units ?? 0)
   const avgProgress = toNumber(summary?.average_construction_progress_percent)
+  const bookedValueNum = toNumber(summary?.booked_property_value_inr)
 
   return (
     <div className="space-y-6">
-      {/* Authenticated Executive Header */}
-      <Card className="p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1.5">
+      {/* Executive Hero Banner */}
+      <div className="relative overflow-hidden rounded-2xl border border-slate-800/40 bg-gradient-to-br from-[#0B1F3A] via-[#0F172A] to-[#1E3A8A] p-6 text-white shadow-elevated">
+        <img
+          src={heroResidenceImg}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute right-0 top-0 h-full w-80 object-cover opacity-15"
+        />
+        <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-2 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="primary">
-                <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-0.5 text-xs font-semibold text-blue-200 ring-1 ring-white/15">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#3B82F6]" strokeWidth={1.8} />
                 Authenticated Admin Session
-              </Badge>
-              <Badge tone="neutral">{user?.company.slug}</Badge>
+              </span>
+              <span className="inline-flex items-center rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-medium text-slate-200">
+                {user?.company.slug}
+              </span>
               {readiness && (
-                <Badge tone="success">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/30">
                   <Database className="h-3 w-3" />
                   PostgreSQL Connected
-                </Badge>
+                </span>
               )}
             </div>
-            <h2 className="pt-1 text-xl font-semibold text-[#0F172A]">
+            <h2 className="text-2xl font-bold tracking-tight text-white">
               Welcome back, {user?.profile?.full_name || user?.email}
             </h2>
-            <p className="text-sm text-[#64748B]">
-              Real-time portfolio oversight for{' '}
-              <span className="font-medium text-[#0F172A]">
-                {user?.company.name}
-              </span>{' '}
-              — all inventory, pricing, leads, bookings, and construction records
-              are strictly isolated to your organization.
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              Portfolio intelligence &amp; compliance control for{' '}
+              <span className="font-semibold text-white">{user?.company.name}</span>.
             </p>
           </div>
 
@@ -190,6 +193,7 @@ export function OverviewPage() {
             <Button
               variant="outline"
               size="sm"
+              className="border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white"
               leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
               onClick={() => void loadDashboard()}
               isLoading={loading}
@@ -197,7 +201,11 @@ export function OverviewPage() {
               Refresh
             </Button>
             <Link to="/bookings">
-              <Button variant="outline" size="sm">
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+              >
                 Review Bookings
                 {summary && summary.pending_booking_approvals > 0
                   ? ` (${summary.pending_booking_approvals})`
@@ -211,18 +219,14 @@ export function OverviewPage() {
             </Link>
           </div>
         </div>
-      </Card>
+      </div>
 
       {error && (
         <AlertBanner
           tone="error"
           title="Could not load dashboard summary"
           action={
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void loadDashboard()}
-            >
+            <Button size="sm" variant="outline" onClick={() => void loadDashboard()}>
               Retry
             </Button>
           }
@@ -239,51 +243,75 @@ export function OverviewPage() {
 
       {/* Primary KPI Grid */}
       <section aria-label="Portfolio Metrics">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {loading ? (
-            Array.from({ length: 6 }).map((_, idx) => (
+        {loading ? (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, idx) => (
               <Card key={idx} className="p-5 space-y-3">
                 <Skeleton className="h-4 w-32" />
                 <Skeleton className="h-8 w-24" />
                 <Skeleton className="h-3 w-40" />
               </Card>
-            ))
-          ) : (
-            <>
+            ))}
+          </div>
+        ) : (
+          <StaggerSection className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <StaggerCard>
+              <KpiCard
+                label="Booked Property Value"
+                rawValue={bookedValueNum}
+                formatter={(n) => formatINRCompact(n)}
+                helper={`Collected receipts: ${formatINR(summary?.collected_revenue_inr)}`}
+                icon={<IndianRupee className="h-4 w-4 text-white" />}
+                iconBg="bg-gradient-to-br from-[#2563EB] to-[#1D4ED8]"
+                highlight
+                to="/reports"
+              />
+            </StaggerCard>
+            <StaggerCard>
               <KpiCard
                 label="Total Projects"
-                value={String(summary?.total_projects ?? 0)}
+                rawValue={summary?.total_projects ?? 0}
                 helper={`${summary?.published_projects ?? 0} published for sales team`}
                 icon={<FolderKanban className="h-4 w-4 text-[#2563EB]" />}
+                iconBg="bg-blue-50"
                 to="/projects"
               />
+            </StaggerCard>
+            <StaggerCard>
               <KpiCard
                 label="Available Properties"
-                value={String(summary?.available_units ?? 0)}
-                helper={`Out of ${summary?.total_units ?? 0} total units (${summary?.on_hold_units ?? 0} on hold)`}
+                rawValue={summary?.available_units ?? 0}
+                helper={`Out of ${summary?.total_units ?? 0} units (${summary?.on_hold_units ?? 0} on hold)`}
                 icon={<Building2 className="h-4 w-4 text-[#10B981]" />}
+                iconBg="bg-emerald-50"
                 to="/inventory"
               />
+            </StaggerCard>
+            <StaggerCard>
               <KpiCard
                 label="Booked & Sold Units"
-                value={String(bookedAndSoldCount)}
+                rawValue={bookedAndSoldCount}
                 helper={`${summary?.booked_units ?? 0} booked, ${summary?.sold_units ?? 0} sold · ${summary?.reserved_units ?? 0} reserved`}
                 icon={<CheckCircle2 className="h-4 w-4 text-[#0F172A]" />}
+                iconBg="bg-slate-100"
                 to="/inventory"
               />
+            </StaggerCard>
+            <StaggerCard>
               <KpiCard
                 label="Active Sales Leads"
-                value={String(summary?.active_leads ?? 0)}
-                helper={`${summary?.total_customers ?? 0} customers · ${summary?.overdue_follow_ups ?? 0} overdue follow-ups`}
+                rawValue={summary?.active_leads ?? 0}
+                helper={`${summary?.total_customers ?? 0} customers · ${summary?.overdue_follow_ups ?? 0} overdue`}
                 icon={<Users className="h-4 w-4 text-[#2563EB]" />}
-                tone={
-                  (summary?.overdue_follow_ups ?? 0) > 0 ? 'warning' : 'default'
-                }
+                iconBg="bg-blue-50"
+                tone={(summary?.overdue_follow_ups ?? 0) > 0 ? 'warning' : 'default'}
                 to="/leads"
               />
+            </StaggerCard>
+            <StaggerCard>
               <KpiCard
                 label="Pending Booking Approvals"
-                value={String(summary?.pending_booking_approvals ?? 0)}
+                rawValue={summary?.pending_booking_approvals ?? 0}
                 helper={`Pending value: ${formatINRCompact(summary?.pending_booking_value_inr)}`}
                 icon={
                   (summary?.pending_booking_approvals ?? 0) > 0 ? (
@@ -292,6 +320,11 @@ export function OverviewPage() {
                     <ClipboardCheck className="h-4 w-4 text-[#10B981]" />
                   )
                 }
+                iconBg={
+                  (summary?.pending_booking_approvals ?? 0) > 0
+                    ? 'bg-amber-50'
+                    : 'bg-emerald-50'
+                }
                 tone={
                   (summary?.pending_booking_approvals ?? 0) > 0
                     ? 'warning'
@@ -299,35 +332,26 @@ export function OverviewPage() {
                 }
                 to="/bookings"
               />
-              <KpiCard
-                label="Booked Property Value"
-                value={formatINRCompact(summary?.booked_property_value_inr)}
-                helper={`Collected payments: ${formatINR(summary?.collected_revenue_inr)}`}
-                icon={<IndianRupee className="h-4 w-4 text-[#10B981]" />}
-                to="/reports"
-              />
-            </>
-          )}
-        </div>
+            </StaggerCard>
+          </StaggerSection>
+        )}
       </section>
 
-      {/* Revenue Classification Disclaimer */}
       {summary?.revenue_classification_note && (
         <AlertBanner tone="info" title="Revenue & Booking Value Classification">
-          {summary.revenue_classification_note} Requested booking token
-          amounts currently total{' '}
-          <strong>{formatINR(summary.requested_booking_amount_inr)}</strong>,
+          {summary.revenue_classification_note} Requested booking token amounts
+          currently total <strong>{formatINR(summary.requested_booking_amount_inr)}</strong>,
           while settled receipts are{' '}
           <strong>{formatINR(summary.collected_revenue_inr)}</strong>.
         </AlertBanner>
       )}
 
-      {/* Charts: Inventory Donut & Lead Pipeline */}
+      {/* Charts: Recharts Inventory Donut & Lead Pipeline */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <Card className="p-6">
           <div className="mb-5 flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-base font-semibold text-[#0F172A]">
+              <h3 className="text-base font-bold text-[#0F172A]">
                 Property Availability Summary
               </h3>
               <p className="text-xs text-[#64748B]">
@@ -342,7 +366,7 @@ export function OverviewPage() {
             </Link>
           </div>
           {loading ? (
-            <Skeleton className="h-40 w-full" />
+            <Skeleton className="h-44 w-full" />
           ) : (
             <InventoryDonutChart
               available={summary?.available_units ?? 0}
@@ -357,7 +381,7 @@ export function OverviewPage() {
         <Card className="p-6">
           <div className="mb-5 flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-base font-semibold text-[#0F172A]">
+              <h3 className="text-base font-bold text-[#0F172A]">
                 Lead Conversion Pipeline
               </h3>
               <p className="text-xs text-[#64748B]">
@@ -373,7 +397,7 @@ export function OverviewPage() {
             </Link>
           </div>
           {loading ? (
-            <Skeleton className="h-40 w-full" />
+            <Skeleton className="h-44 w-full" />
           ) : (
             <LeadPipelineChart leadsByStatus={summary?.leads_by_status ?? {}} />
           )}
@@ -382,17 +406,15 @@ export function OverviewPage() {
 
       {/* Construction Progress & Recent Business Activity */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
-        <Card className="p-6 xl:col-span-3">
-          <div className="mb-4 flex items-center justify-between gap-2">
+        <Card className="p-6 xl:col-span-3 space-y-5">
+          <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-base font-semibold text-[#0F172A]">
+              <h3 className="text-base font-bold text-[#0F172A]">
                 Construction Progress Overview
               </h3>
               <p className="text-xs text-[#64748B]">
                 Portfolio average completion:{' '}
-                <strong className="text-[#0F172A]">
-                  {avgProgress.toFixed(1)}%
-                </strong>
+                <strong className="text-[#0F172A]">{avgProgress.toFixed(1)}%</strong>
               </p>
             </div>
             <Link
@@ -403,10 +425,19 @@ export function OverviewPage() {
             </Link>
           </div>
 
+          {!loading && projects.length > 0 && (
+            <ProjectProgressBarChart
+              projects={projects.map((p) => ({
+                name: p.name.length > 18 ? `${p.name.slice(0, 16)}…` : p.name,
+                progress: Math.round(toNumber(p.construction_progress_percent)),
+              }))}
+            />
+          )}
+
           {loading ? (
             <div className="space-y-3">
-              <Skeleton className="h-14 w-full" />
-              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
             </div>
           ) : projects.length === 0 ? (
             <EmptyState
@@ -434,29 +465,33 @@ export function OverviewPage() {
                   <Link
                     key={proj.id}
                     to={`/projects/${proj.id}`}
-                    className="block rounded-xl border border-[#E2E8F0] p-4 transition-colors hover:border-[#2563EB]/50 hover:bg-[#F8FAFC]"
+                    className="flex items-center gap-3.5 rounded-xl border border-[#E2E8F0] p-3.5 transition-all hover:border-[#2563EB]/40 hover:bg-[#F8FAFC]"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-[#0F172A]">
-                          {proj.name}
-                        </p>
-                        <p className="text-xs text-[#64748B]">
-                          {proj.code} · {proj.city}, {proj.state}
-                        </p>
+                    <img
+                      src={getProjectShowcaseImage(proj.project_type)}
+                      alt={proj.name}
+                      className="h-14 w-16 shrink-0 rounded-lg object-cover border border-[#E2E8F0]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-[#0F172A]">
+                            {proj.name}
+                          </p>
+                          <p className="text-xs text-[#64748B]">
+                            {proj.code} · {proj.city}, {proj.state}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge tone={meta.tone}>{meta.label}</Badge>
+                          <span className="text-xs font-bold tabular-nums text-[#0F172A]">
+                            {progress.toFixed(0)}%
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <Badge tone={meta.tone}>{meta.label}</Badge>
-                        <span className="text-xs font-semibold tabular-nums text-[#0F172A]">
-                          {progress.toFixed(0)}%
-                        </span>
+                      <div className="mt-2.5">
+                        <AnimatedProgressBar percent={progress} heightClass="h-2" />
                       </div>
-                    </div>
-                    <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className="h-full rounded-full bg-[#2563EB] transition-all duration-300"
-                        style={{ width: `${progress}%` }}
-                      />
                     </div>
                   </Link>
                 )
@@ -468,7 +503,7 @@ export function OverviewPage() {
         <Card className="p-6 xl:col-span-2">
           <div className="mb-4 flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-base font-semibold text-[#0F172A]">
+              <h3 className="text-base font-bold text-[#0F172A]">
                 Recent Business Activity
               </h3>
               <p className="text-xs text-[#64748B]">
@@ -513,80 +548,97 @@ export function OverviewPage() {
         </Card>
       </div>
 
-      {/* Upcoming Phases (Honestly labeled) */}
-      <Card className="p-6">
-        <div className="flex flex-col gap-1 border-b border-[#E2E8F0] pb-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 className="text-base font-semibold text-[#0F172A]">
-              Scheduled Platform Capabilities
-            </h3>
-            <p className="text-xs text-[#64748B]">
-              Telecom calling and AI call auditing modules remain cleanly
-              separated until Phases 5 and 6.
-            </p>
-          </div>
-          <Badge tone="neutral">Phases 5–6 Pending</Badge>
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-          {FUTURE_MODULES.map((mod) => (
-            <Link
-              key={mod.name}
-              to={mod.to}
-              className="flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 transition-colors hover:border-[#2563EB]/40"
-            >
+      {/* Operations & Phase 6 Readiness Strip */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Link to="/calls">
+          <Card interactive className="p-5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2563EB]">
+                <PhoneCall className="h-5 w-5" />
+              </div>
               <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#0F172A]">
-                    {mod.name}
-                  </span>
-                  <Badge tone="warning">{mod.phase}</Badge>
+                <div className="flex items-center gap-2">
+                  <h4 className="text-sm font-bold text-[#0F172A]">
+                    Calls &amp; Recordings Governance
+                  </h4>
+                  <Badge tone="success">Active</Badge>
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#64748B]">
-                  {mod.description}
+                <p className="mt-0.5 text-xs text-[#64748B]">
+                  Monitor team business calls, office CIDR rules, and admin recording playback.
                 </p>
               </div>
-              <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-medium text-[#2563EB]">
-                View module status <ArrowRight className="h-3 w-3" />
-              </span>
-            </Link>
-          ))}
-        </div>
-      </Card>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-[#64748B]" />
+          </Card>
+        </Link>
+
+        <Link to="/ai-insights">
+          <Card interactive className="p-5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-[#F59E0B]">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h4 className="text-sm font-bold text-[#0F172A]">
+                    AI Insights &amp; Fraud Alerts
+                  </h4>
+                  <Badge tone="warning">Phase 6 Planned</Badge>
+                </div>
+                <p className="mt-0.5 text-xs text-[#64748B]">
+                  Multilingual transcription and price-mismatch alerts planned for Phase 6.
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-[#64748B]" />
+          </Card>
+        </Link>
+      </div>
     </div>
   )
 }
 
 function KpiCard({
   label,
-  value,
+  rawValue,
+  formatter,
   helper,
   icon,
+  iconBg,
   to,
   tone = 'default',
+  highlight = false,
 }: {
   label: string
-  value: string
+  rawValue: number
+  formatter?: (n: number) => string
   helper: string
   icon: React.ReactNode
+  iconBg: string
   to: string
   tone?: 'default' | 'warning'
+  highlight?: boolean
 }) {
   return (
     <Link to={to} className="block group">
       <Card
-        className={`p-5 transition-all duration-150 group-hover:border-[#2563EB]/50 group-hover:shadow-sm ${
-          tone === 'warning' ? 'border-amber-200 bg-amber-50/20' : ''
+        interactive
+        className={`p-5 ${
+          highlight
+            ? 'border-blue-200 bg-gradient-to-br from-blue-50/70 to-white'
+            : tone === 'warning'
+              ? 'border-amber-200 bg-amber-50/25'
+              : ''
         }`}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-[#64748B]">{label}</span>
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC]">
+          <span className="text-xs font-semibold text-[#64748B]">{label}</span>
+          <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${iconBg}`}>
             {icon}
           </div>
         </div>
-        <p className="mt-3 text-2xl font-bold tracking-tight text-[#0F172A] tabular-nums">
-          {value}
+        <p className="mt-3 text-2xl font-bold tracking-tight text-[#0F172A]">
+          <NumberTicker value={rawValue} formatter={formatter} />
         </p>
         <p className="mt-1.5 truncate text-xs text-[#64748B]">{helper}</p>
       </Card>

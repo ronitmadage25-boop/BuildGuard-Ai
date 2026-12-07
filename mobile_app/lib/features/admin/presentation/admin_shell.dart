@@ -6,6 +6,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/app_widgets.dart';
+import '../../../shared/widgets/mobile_analytics_charts.dart';
 import '../../auth/auth_controller.dart';
 import 'admin_bookings_tab.dart';
 import 'admin_inventory_tab.dart';
@@ -90,6 +91,8 @@ class _AdminShellState extends State<AdminShell> {
   Widget build(BuildContext context) {
     final user = widget.user;
     final api = widget.authController.api;
+    final alertCount = (_summary?.pendingBookingApprovals ?? 0) +
+        (_summary?.overdueFollowUps ?? 0);
 
     final pages = [
       _AdminOverviewTab(
@@ -123,7 +126,7 @@ class _AdminShellState extends State<AdminShell> {
         ),
         title: Row(
           children: [
-            const BrandLogoMark(size: 32),
+            const BrandLogoMark(size: 34),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -151,9 +154,32 @@ class _AdminShellState extends State<AdminShell> {
             ),
           ],
         ),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: 16),
+        actions: [
+          IconButton(
+            tooltip: 'Alerts',
+            onPressed: () => _openMore(AdminMoreSection.alerts),
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const Icon(Icons.notifications_outlined, size: 22),
+                if (alertCount > 0)
+                  Positioned(
+                    right: -2,
+                    top: -2,
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: const BoxDecoration(
+                        color: AppColors.error,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(right: 14),
             child: AppBadge(label: 'ADMIN', tone: BadgeTone.navy),
           ),
         ],
@@ -170,6 +196,13 @@ class _AdminShellState extends State<AdminShell> {
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           border: Border(top: BorderSide(color: AppColors.border)),
+          boxShadow: [
+            BoxShadow(
+              color: Color(0x0A0F172A),
+              blurRadius: 10,
+              offset: Offset(0, -2),
+            ),
+          ],
         ),
         child: NavigationBar(
           selectedIndex: _selectedIndex,
@@ -229,6 +262,13 @@ class _AdminOverviewTab extends StatelessWidget {
   final void Function(int) onGoToTab;
   final void Function(AdminMoreSection) onOpenMore;
 
+  String _greeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good Morning';
+    if (hour < 17) return 'Good Afternoon';
+    return 'Good Evening';
+  }
+
   @override
   Widget build(BuildContext context) {
     final totalEmp = employees?.length ?? 0;
@@ -242,37 +282,79 @@ class _AdminOverviewTab extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.midnightNavy,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const AppBadge(
-                  label: 'Builder Executive View',
-                  tone: BadgeTone.primary,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  user.displayName,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.white,
+          StaggeredEntrance(
+            delayIndex: 0,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: AppColors.navyHeaderGradient,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                boxShadow: AppColors.elevatedShadows,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                children: [
+                  Positioned(
+                    right: -10,
+                    top: -10,
+                    bottom: -10,
+                    width: 135,
+                    child: Opacity(
+                      opacity: 0.16,
+                      child: Image.asset(
+                        'assets/images/hero_residence.jpg',
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${user.company.name} · ${user.email}',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: Color(0xFFCBD5E1),
+                  Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Row(
+                      children: [
+                        MonogramAvatar(
+                          name: user.displayName,
+                          size: 48,
+                          backgroundColor: const Color(0xFF1E3A8A),
+                          foregroundColor: AppColors.white,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const AppBadge(
+                                label: 'Builder Executive View',
+                                tone: BadgeTone.primary,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                '${_greeting()}, ${user.displayName}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.white,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${user.company.name} · ${user.email}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xFFCBD5E1),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -306,80 +388,60 @@ class _AdminOverviewTab extends StatelessWidget {
               ),
               const SizedBox(height: 14),
             ],
-            Row(
-              children: [
-                Expanded(
-                  child: _kpiTile(
-                    label: 'Projects',
-                    value: '${summary?.totalProjects ?? 0}',
-                    sub: '${summary?.publishedProjects ?? 0} published',
-                    onTap: () => onOpenMore(AdminMoreSection.projects),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _kpiTile(
-                    label: 'Available Units',
-                    value: '${summary?.availableUnits ?? 0}',
-                    sub: 'of ${summary?.totalUnits ?? 0} total',
-                    onTap: () => onGoToTab(1),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _kpiTile(
-                    label: 'Booked & Sold',
-                    value:
-                        '${(summary?.bookedUnits ?? 0) + (summary?.soldUnits ?? 0)}',
-                    sub: formatINRCompact(summary?.bookedPropertyValueInr),
-                    onTap: () => onGoToTab(1),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _kpiTile(
-                    label: 'Active Leads',
-                    value: '${summary?.activeLeads ?? 0}',
-                    sub: '${summary?.overdueFollowUps ?? 0} overdue',
-                    onTap: () => onGoToTab(2),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            AppCard(
+            StaggeredEntrance(
+              delayIndex: 1,
               child: Row(
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Booked Property Value vs Collected',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.secondaryText,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${formatINRCompact(summary?.bookedPropertyValueInr)} booked · ${formatINR(summary?.collectedRevenueInr)} collected',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.primaryText,
-                          ),
-                        ),
-                      ],
+                    child: _kpiTile(
+                      label: 'Projects',
+                      value: '${summary?.totalProjects ?? 0}',
+                      sub: '${summary?.publishedProjects ?? 0} published',
+                      icon: Icons.domain_outlined,
+                      tint: AppColors.primaryBlue,
+                      onTap: () => onOpenMore(AdminMoreSection.projects),
                     ),
                   ),
-                  TextButton(
-                    onPressed: () => onOpenMore(AdminMoreSection.construction),
-                    child: const Text('Site Logs'),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _kpiTile(
+                      label: 'Available Units',
+                      value: '${summary?.availableUnits ?? 0}',
+                      sub: 'of ${summary?.totalUnits ?? 0} total',
+                      icon: Icons.apartment_outlined,
+                      tint: AppColors.success,
+                      onTap: () => onGoToTab(1),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            StaggeredEntrance(
+              delayIndex: 2,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _kpiTile(
+                      label: 'Booked & Sold',
+                      value:
+                          '${(summary?.bookedUnits ?? 0) + (summary?.soldUnits ?? 0)}',
+                      sub: formatINRCompact(summary?.bookedPropertyValueInr),
+                      icon: Icons.verified_outlined,
+                      tint: AppColors.deepNavy,
+                      onTap: () => onGoToTab(3),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _kpiTile(
+                      label: 'Active Leads',
+                      value: '${summary?.activeLeads ?? 0}',
+                      sub: '${summary?.overdueFollowUps ?? 0} overdue',
+                      icon: Icons.people_outline,
+                      tint: AppColors.warning,
+                      onTap: () => onGoToTab(2),
+                    ),
                   ),
                 ],
               ),
@@ -419,6 +481,196 @@ class _AdminOverviewTab extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(height: 14),
+            StaggeredEntrance(
+              delayIndex: 3,
+              child: AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Unit Availability Mix',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryText,
+                          ),
+                        ),
+                        Text(
+                          '${summary?.totalUnits ?? 0} Units',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryBlue,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    MobileInventoryDonutChart(
+                      totalUnits: summary?.totalUnits ?? 0,
+                      slices: [
+                        InventoryStatusSlice(
+                          label: 'Available',
+                          count: summary?.availableUnits ?? 0,
+                          color: AppColors.success,
+                        ),
+                        InventoryStatusSlice(
+                          label: 'On Hold',
+                          count: summary?.onHoldUnits ?? 0,
+                          color: AppColors.warning,
+                        ),
+                        InventoryStatusSlice(
+                          label: 'Reserved',
+                          count: summary?.reservedUnits ?? 0,
+                          color: AppColors.brightBlue,
+                        ),
+                        InventoryStatusSlice(
+                          label: 'Booked',
+                          count: summary?.bookedUnits ?? 0,
+                          color: AppColors.deepNavy,
+                        ),
+                        InventoryStatusSlice(
+                          label: 'Sold',
+                          count: summary?.soldUnits ?? 0,
+                          color: const Color(0xFF94A3B8),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            StaggeredEntrance(
+              delayIndex: 4,
+              child: AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Lead Pipeline Stage Distribution',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryText,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    MobileLeadFunnelBarChart(
+                      counts: summary?.leadsByStatus ?? const {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Construction Portfolio Progress',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        '${(summary?.averageConstructionProgressPercent ?? 0).toStringAsFixed(0)}%',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryBlue,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  AnimatedProgressBar(
+                    percent: summary?.averageConstructionProgressPercent ?? 0,
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${formatINRCompact(summary?.bookedPropertyValueInr)} booked · ${formatINR(summary?.collectedRevenueInr)} collected',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.secondaryText,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            onOpenMore(AdminMoreSection.construction),
+                        child: const Text('Site Logs'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            AppCard(
+              color: AppColors.softBlue,
+              borderColor: const Color(0xFFBFDBFE),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryBlue,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.phone_in_talk_outlined,
+                      size: 20,
+                      color: AppColors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Calls & Compliance',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryText,
+                          ),
+                        ),
+                        Text(
+                          'Review team recordings & Phase 6 AI readiness.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.secondaryText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(0, 38),
+                    ),
+                    onPressed: () => onOpenMore(AdminMoreSection.calls),
+                    child: const Text('Open'),
+                  ),
+                ],
+              ),
+            ),
           ],
         ],
       ),
@@ -429,41 +681,63 @@ class _AdminOverviewTab extends StatelessWidget {
     required String label,
     required String value,
     required String sub,
+    required IconData icon,
+    required Color tint,
     required VoidCallback onTap,
   }) {
-    return InkWell(
+    return Material(
+      color: AppColors.white,
       borderRadius: BorderRadius.circular(AppRadius.md),
-      onTap: onTap,
-      child: AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w500,
-                color: AppColors.secondaryText,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: AppColors.border),
+            boxShadow: AppColors.cardShadows,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: tint.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, size: 17, color: tint),
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: AppColors.primaryText,
+              const SizedBox(height: 10),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.secondaryText,
+                ),
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              sub,
-              style: const TextStyle(
-                fontSize: 11.5,
-                color: AppColors.secondaryText,
+              const SizedBox(height: 4),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primaryText,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 2),
+              Text(
+                sub,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.secondaryText,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

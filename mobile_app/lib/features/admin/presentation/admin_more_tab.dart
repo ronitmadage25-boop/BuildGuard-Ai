@@ -9,6 +9,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../../../shared/widgets/profile_tab_view.dart';
+import '../../../shared/widgets/project_showcase_media.dart';
 import '../../../shared/widgets/protected_network_image.dart';
 import '../../auth/auth_controller.dart';
 import '../../calling/presentation/admin_calling_screens.dart';
@@ -840,29 +841,53 @@ class _AdminProjectsSectionState extends State<_AdminProjectsSection> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            ProjectShowcaseMedia(
+                              api: widget.api,
+                              projectType: p.projectType,
+                              width: 68,
+                              height: 68,
+                            ),
+                            const SizedBox(width: 12),
                             Expanded(
-                              child: Text(
-                                '${p.name} (${p.code})',
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '${p.name} (${p.code})',
+                                          style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      AppBadge(
+                                        label: formatStatusLabel(p.status),
+                                        tone: BadgeTone.primary,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${p.address}, ${p.city} · Progress ${p.constructionProgressPercent.toStringAsFixed(0)}%',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.secondaryText,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  AnimatedProgressBar(
+                                    percent: p.constructionProgressPercent,
+                                    height: 7,
+                                  ),
+                                ],
                               ),
                             ),
-                            AppBadge(
-                              label: formatStatusLabel(p.status),
-                              tone: BadgeTone.primary,
-                            ),
                           ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${p.address}, ${p.city} · Progress ${p.constructionProgressPercent.toStringAsFixed(0)}%',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.secondaryText,
-                          ),
                         ),
                       ],
                     ),

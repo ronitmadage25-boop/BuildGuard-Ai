@@ -1,4 +1,5 @@
 import { Sparkles } from 'lucide-react'
+import { MotionConfig } from 'motion/react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 
 import { Skeleton } from './components/ui/Primitives'
@@ -68,7 +69,8 @@ function PublicLoginRoute() {
 
 export function App() {
   return (
-    <BrowserRouter>
+    <MotionConfig reducedMotion="user">
+      <BrowserRouter>
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<PublicLoginRoute />} />
@@ -111,6 +113,7 @@ export function App() {
         </Routes>
       </AuthProvider>
     </BrowserRouter>
+    </MotionConfig>
   )
 }
 
