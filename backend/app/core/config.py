@@ -74,7 +74,10 @@ class Settings(BaseSettings):
     whisper_cpu_threads: int = 4
     whisper_language: str = "auto"
     whisper_vad_filter: bool = True
-    whisper_word_timestamps: bool = False
+    whisper_word_timestamps: bool = True
+    whisper_beam_size: int = 5
+    whisper_condition_on_previous_text: bool = False
+    whisper_initial_prompt: str = ""
     whisper_model_cache_dir: str = str(BACKEND_ROOT / "storage" / "whisper_models")
     transcription_worker_concurrency: int = 1
     transcription_poll_interval_seconds: float = 2.0
@@ -82,6 +85,22 @@ class Settings(BaseSettings):
     transcription_max_retries: int = 3
     max_audio_upload_mb: int = 100
     max_audio_duration_minutes: int = 60
+
+    # Phase 6.2: Local AI Speaker Diarization (Pyannote Community-1 on CPU)
+    hf_token: str = ""
+    diarization_enabled: bool = True
+    diarization_model: str = "pyannote/speaker-diarization-community-1"
+    diarization_device: str = "cpu"
+    diarization_model_cache_dir: str = str(BACKEND_ROOT / "storage" / "diarization_models")
+    diarization_offline_mode: bool = False
+    diarization_worker_concurrency: int = 1
+    diarization_poll_interval_seconds: float = 2.0
+    diarization_stale_job_timeout_seconds: int = 1200
+    diarization_max_retries: int = 3
+    diarization_auto_speaker_count: bool = True
+    diarization_default_min_speakers: int | None = None
+    diarization_default_max_speakers: int | None = None
+    diarization_torch_threads: int = 4
 
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_ROOT / ".env"),

@@ -17,10 +17,18 @@ import type {
   CallRecordingSummaryItem,
   CallStatus,
   ConstructionMediaItem,
+  DetectedSpeakerItem,
+  DiarizationStartPayload,
   NetworkType,
   OfficeNetworkItem,
   OfficeNetworkListResponse,
+  RecordingDiarizationWorkspaceResponse,
   RecordingStatus,
+  SpeakerAttributionUpdatePayload,
+  SpeakerDiarizationJobItem,
+  SpeakerDiarizationResultItem,
+  SpeakerIntervalItem,
+  SpeakerTimelineKind,
   TelephonyConfigItem,
   TelephonyConfigUpdatePayload,
   ConstructionStatus,
@@ -1334,8 +1342,9 @@ export const transcriptionApi = {
     )
   },
 
-  fetchAudioStreamObjectUrl(recordingId: string): Promise<string> {
-    return fetchAuthorizedBlobUrl(`/api/v1/ai/transcription/recordings/${recordingId}/stream`)
+  fetchAudioStreamObjectUrl(recordingId: string, normalized = false): Promise<string> {
+    const qs = normalized ? '?normalized=true' : ''
+    return fetchAuthorizedBlobUrl(`/api/v1/ai/transcription/recordings/${recordingId}/stream${qs}`)
   },
 
   deleteRecording(recordingId: string, reason?: string): Promise<AudioRecordingItem> {
@@ -1399,6 +1408,106 @@ export const transcriptionApi = {
     return downloadAuthorizedFile(
       `/api/v1/ai/transcription/recordings/${recordingId}/export?format=${format}`,
       fallbackFilename || `transcript_${recordingId}.${format}`,
+    )
+  },
+
+  startDiarization(
+    recordingId: string,
+    payload?: DiarizationStartPayload,
+  ): Promise<SpeakerDiarizationJobItem> {
+    return apiRequest<SpeakerDiarizationJobItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/diarization/jobs`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload ?? { auto_speaker_count: true }),
+      },
+    )
+  },
+
+  getDiarizationWorkspace(
+    recordingId: string,
+  ): Promise<RecordingDiarizationWorkspaceResponse> {
+    return apiRequest<RecordingDiarizationWorkspaceResponse>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/diarization`,
+      { method: 'GET' },
+    )
+  },
+
+  getDiarizationJobStatus(jobId: string): Promise<SpeakerDiarizationJobItem> {
+    return apiRequest<SpeakerDiarizationJobItem>(
+      `/api/v1/ai/transcription/diarization-jobs/${jobId}`,
+      { method: 'GET' },
+    )
+  },
+
+  retryDiarizationJob(jobId: string): Promise<SpeakerDiarizationJobItem> {
+    return apiRequest<SpeakerDiarizationJobItem>(
+      `/api/v1/ai/transcription/diarization-jobs/${jobId}/retry`,
+      { method: 'POST' },
+    )
+  },
+
+  listDetectedSpeakers(recordingId: string): Promise<DetectedSpeakerItem[]> {
+    return apiRequest<DetectedSpeakerItem[]>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/speakers`,
+      { method: 'GET' },
+    )
+  },
+
+  listSpeakerIntervals(
+    recordingId: string,
+    timelineKind?: SpeakerTimelineKind,
+  ): Promise<SpeakerIntervalItem[]> {
+    const qs = buildQuery({ timeline_kind: timelineKind })
+    return apiRequest<SpeakerIntervalItem[]>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/speakers/intervals${qs}`,
+      { method: 'GET' },
+    )
+  },
+
+  getSpeakerTranscript(
+    recordingId: string,
+    params?: { speaker_label?: string; search?: string },
+  ): Promise<SpeakerDiarizationResultItem> {
+    const qs = buildQuery({
+      speaker_label: params?.speaker_label,
+      search: params?.search?.trim() || undefined,
+    })
+    return apiRequest<SpeakerDiarizationResultItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/diarization/transcript${qs}`,
+      { method: 'GET' },
+    )
+  },
+
+  realignSpeakers(recordingId: string): Promise<SpeakerDiarizationResultItem> {
+    return apiRequest<SpeakerDiarizationResultItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/diarization/realign`,
+      { method: 'POST' },
+    )
+  },
+
+  updateSpeakerAttribution(
+    recordingId: string,
+    speakerId: string,
+    payload: SpeakerAttributionUpdatePayload,
+  ): Promise<DetectedSpeakerItem> {
+    return apiRequest<DetectedSpeakerItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/speakers/${speakerId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    )
+  },
+
+  downloadSpeakerExport(
+    recordingId: string,
+    format: TranscriptExportFormat,
+    fallbackFilename?: string,
+  ): Promise<void> {
+    return downloadAuthorizedFile(
+      `/api/v1/ai/transcription/recordings/${recordingId}/diarization/export?format=${format}`,
+      fallbackFilename || `speaker_transcript_${recordingId}.${format}`,
     )
   },
 }

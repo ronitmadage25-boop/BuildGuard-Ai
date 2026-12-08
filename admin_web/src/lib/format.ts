@@ -9,6 +9,7 @@ import type {
   MilestoneStatus,
   ProjectStatus,
   RecordingStatus,
+  SpeakerRole,
   TranscriptionJobStatus,
 } from '../types/api'
 
@@ -274,4 +275,82 @@ export function formatLanguageLabel(code: string | null | undefined): string {
   if (!code) return 'Auto / Unknown'
   const clean = code.trim().toLowerCase()
   return LANGUAGE_LABELS[clean] || clean.toUpperCase()
+}
+
+export const SPEAKER_ROLE_META: Record<
+  SpeakerRole,
+  { label: string; tone: BadgeTone }
+> = {
+  SALESPERSON: { label: 'Salesperson', tone: 'primary' },
+  CUSTOMER: { label: 'Customer', tone: 'success' },
+  ADDITIONAL_PARTICIPANT: { label: 'Additional Participant', tone: 'warning' },
+  UNKNOWN: { label: 'Unassigned Role', tone: 'neutral' },
+}
+
+export interface SpeakerColorStyle {
+  hex: string
+  bg: string
+  text: string
+  border: string
+  bar: string
+}
+
+const SPEAKER_COLOR_PALETTE: SpeakerColorStyle[] = [
+  {
+    hex: '#2563EB',
+    bg: 'bg-blue-50',
+    text: 'text-[#1D4ED8]',
+    border: 'border-blue-200',
+    bar: 'bg-[#2563EB]',
+  },
+  {
+    hex: '#10B981',
+    bg: 'bg-emerald-50',
+    text: 'text-emerald-700',
+    border: 'border-emerald-200',
+    bar: 'bg-[#10B981]',
+  },
+  {
+    hex: '#F59E0B',
+    bg: 'bg-amber-50',
+    text: 'text-amber-800',
+    border: 'border-amber-200',
+    bar: 'bg-[#F59E0B]',
+  },
+  {
+    hex: '#8B5CF6',
+    bg: 'bg-violet-50',
+    text: 'text-violet-700',
+    border: 'border-violet-200',
+    bar: 'bg-[#8B5CF6]',
+  },
+  {
+    hex: '#0D9488',
+    bg: 'bg-teal-50',
+    text: 'text-teal-700',
+    border: 'border-teal-200',
+    bar: 'bg-[#0D9488]',
+  },
+]
+
+const UNCERTAIN_SPEAKER_STYLE: SpeakerColorStyle = {
+  hex: '#64748B',
+  bg: 'bg-slate-100',
+  text: 'text-[#475569]',
+  border: 'border-slate-300',
+  bar: 'bg-slate-400',
+}
+
+export function getSpeakerColorStyle(
+  speakerLabel: string,
+  orderedSpeakerLabels?: string[],
+): SpeakerColorStyle {
+  if (!speakerLabel || speakerLabel === 'UNCERTAIN') {
+    return UNCERTAIN_SPEAKER_STYLE
+  }
+  const idx =
+    orderedSpeakerLabels && orderedSpeakerLabels.includes(speakerLabel)
+      ? orderedSpeakerLabels.indexOf(speakerLabel)
+      : Number(speakerLabel.replace(/\D+/g, '')) || 0
+  return SPEAKER_COLOR_PALETTE[Math.abs(idx) % SPEAKER_COLOR_PALETTE.length]
 }

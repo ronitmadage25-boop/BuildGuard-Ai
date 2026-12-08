@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import tempfile
 import wave
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Iterator
 
 import av
+import numpy as np
 from fastapi import HTTPException, status
 
 SUPPORTED_AUDIO_FORMATS: dict[str, tuple[str, set[str]]] = {
@@ -156,11 +158,14 @@ def probe_and_validate_audio(
 
             # Actually decode frames to verify the file is not corrupted/truncated and compute exact duration
             decoded_samples = 0
+            decoded_duration_acc = 0.0
             last_pts_end = 0.0
             try:
                 for frame in container.decode(stream):
-                    decoded_samples += frame.samples or 0
+                    n_samples = int(frame.samples or 0)
+                    decoded_samples += n_samples
                     sr = frame.sample_rate or sample_rate or 16000
+                    decoded_duration_acc += n_samples / float(sr)
                     if sample_rate is None and frame.sample_rate:
                         sample_rate = frame.sample_rate
                     if channels is None and frame.layout and frame.layout.nb_channels:
@@ -169,7 +174,7 @@ def probe_and_validate_audio(
                         last_pts_end = max(
                             last_pts_end,
                             float(frame.pts * stream.time_base)
-                            + ((frame.samples or 0) / float(sr)),
+                            + (n_samples / float(sr)),
                         )
             except av.FFmpegError as exc:
                 raise HTTPException(
@@ -177,13 +182,14 @@ def probe_and_validate_audio(
                     detail="Uploaded audio file appears corrupted or cannot be decoded cleanly.",
                 ) from exc
 
+            # Prefer exact decoded PCM duration over VBR/container metadata guesses
             duration_seconds = 0.0
-            if container.duration is not None and container.duration > 0:
+            if decoded_duration_acc > 0:
+                duration_seconds = decoded_duration_acc
+            elif container.duration is not None and container.duration > 0:
                 duration_seconds = float(container.duration) / float(av.time_base)
             elif stream.duration is not None and stream.time_base is not None and stream.duration > 0:
                 duration_seconds = float(stream.duration * stream.time_base)
-            elif decoded_samples > 0 and sample_rate:
-                duration_seconds = float(decoded_samples) / float(sample_rate)
             elif last_pts_end > 0:
                 duration_seconds = last_pts_end
 
@@ -249,54 +255,108 @@ def probe_and_validate_audio(
     )
 
 
-@contextmanager
-def prepare_whisper_input_wav(
-    *,
-    source_bytes: bytes,
-    source_extension: str,
-) -> Iterator[Path]:
-    """Decode and resample private source audio to a clean mono 16kHz PCM16 WAV temp file.
+def _extract_s16_mono_samples(resampled: av.AudioFrame) -> np.ndarray:
+    """Extract exact valid PCM16 samples stripping any FFmpeg SIMD plane alignment padding."""
+    arr = resampled.to_ndarray()
+    mono = arr.reshape(-1)[: int(resampled.samples)]
+    return np.ascontiguousarray(mono, dtype=np.int16)
 
-    Preserves the original multi-channel file untouched for future Phase 6.2 speaker separation.
-    """
+
+def _decode_s16_mono_16k_chunks(
+    *, source_bytes: bytes, source_extension: str
+) -> Iterator[np.ndarray]:
     ext = (source_extension or "bin").lstrip(".")
     src_tmp: str | None = None
-    wav_tmp: str | None = None
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}") as sfile:
             sfile.write(source_bytes)
             src_tmp = sfile.name
 
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as wfile:
-            wav_tmp = wfile.name
-
         resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
-        with av.open(src_tmp) as in_container, wave.open(wav_tmp, "wb") as wav_out:
-            wav_out.setnchannels(1)
-            wav_out.setsampwidth(2)
-            wav_out.setframerate(16000)
-
+        with av.open(src_tmp) as in_container:
             audio_streams = [s for s in in_container.streams if s.type == "audio"]
             if not audio_streams:
                 raise ValueError("Source audio lacks any decodable audio stream.")
 
             for frame in in_container.decode(audio_streams[0]):
                 for resampled in resampler.resample(frame):
-                    pcm = bytes(resampled.planes[0])
-                    if pcm:
-                        wav_out.writeframes(pcm)
+                    chunk = _extract_s16_mono_samples(resampled)
+                    if chunk.size:
+                        yield chunk
 
-            # Flush resampler tail
             for resampled in resampler.resample(None):
-                pcm = bytes(resampled.planes[0])
-                if pcm:
-                    wav_out.writeframes(pcm)
+                chunk = _extract_s16_mono_samples(resampled)
+                if chunk.size:
+                    yield chunk
+    finally:
+        if src_tmp and os.path.exists(src_tmp):
+            try:
+                os.unlink(src_tmp)
+            except OSError:
+                pass
+
+
+def decode_audio_to_mono_16k_float32(
+    *, source_bytes: bytes, source_extension: str
+) -> tuple[np.ndarray, float]:
+    """Decode audio in-memory into normalized 16 kHz mono float32 samples and exact duration."""
+    chunks = list(
+        _decode_s16_mono_16k_chunks(
+            source_bytes=source_bytes, source_extension=source_extension
+        )
+    )
+    if not chunks:
+        raise ValueError("Source audio produced zero decodable samples.")
+    pcm_s16 = np.concatenate(chunks)
+    waveform = (pcm_s16.astype(np.float32) / 32768.0).clip(-1.0, 1.0)
+    duration_seconds = round(float(waveform.shape[0]) / 16000.0, 3)
+    return waveform, duration_seconds
+
+
+def build_normalized_wav_playback_bytes(
+    *, source_bytes: bytes, source_extension: str
+) -> bytes:
+    """Render an exact-timeline PCM16 16kHz mono WAV derivative for seek-safe browser playback."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav_out:
+        wav_out.setnchannels(1)
+        wav_out.setsampwidth(2)
+        wav_out.setframerate(16000)
+        for chunk in _decode_s16_mono_16k_chunks(
+            source_bytes=source_bytes, source_extension=source_extension
+        ):
+            wav_out.writeframes(chunk.tobytes())
+    return buf.getvalue()
+
+
+@contextmanager
+def prepare_whisper_input_wav(
+    *,
+    source_bytes: bytes,
+    source_extension: str,
+) -> Iterator[Path]:
+    """Decode and resample private source audio to an exact mono 16kHz PCM16 WAV temp file.
+
+    Preserves the original multi-channel file untouched for Phase 6.2 speaker diarization.
+    """
+    wav_tmp: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as wfile:
+            wav_tmp = wfile.name
+
+        with wave.open(wav_tmp, "wb") as wav_out:
+            wav_out.setnchannels(1)
+            wav_out.setsampwidth(2)
+            wav_out.setframerate(16000)
+            for chunk in _decode_s16_mono_16k_chunks(
+                source_bytes=source_bytes, source_extension=source_extension
+            ):
+                wav_out.writeframes(chunk.tobytes())
 
         yield Path(wav_tmp)
     finally:
-        for path_str in (src_tmp, wav_tmp):
-            if path_str and os.path.exists(path_str):
-                try:
-                    os.unlink(path_str)
-                except OSError:
-                    pass
+        if wav_tmp and os.path.exists(wav_tmp):
+            try:
+                os.unlink(wav_tmp)
+            except OSError:
+                pass

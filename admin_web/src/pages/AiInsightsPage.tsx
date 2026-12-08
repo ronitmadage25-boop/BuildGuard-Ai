@@ -6,7 +6,6 @@ import {
   Cpu,
   ExternalLink,
   FileAudio,
-  Languages,
   RefreshCw,
   RotateCw,
   Search,
@@ -184,8 +183,13 @@ export function AiInsightsPage() {
   const hasActiveQueueItems =
     (overview?.queued_jobs ?? 0) > 0 ||
     (overview?.processing_jobs ?? 0) > 0 ||
+    (overview?.diarization_active_jobs ?? 0) > 0 ||
     recordings.some(
-      (r) => r.latest_job?.status === 'QUEUED' || r.latest_job?.status === 'PROCESSING',
+      (r) =>
+        r.latest_job?.status === 'QUEUED' ||
+        r.latest_job?.status === 'PROCESSING' ||
+        r.diarization_status === 'QUEUED' ||
+        r.diarization_status === 'PROCESSING',
     )
 
   // Refresh studio automatically while background worker processes active jobs
@@ -342,12 +346,12 @@ export function AiInsightsPage() {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold text-[#0F172A]">
-              AI Insights — Transcription Studio
+              AI Insights — Transcription &amp; Speaker Studio
             </h1>
-            <Badge tone="primary">Phase 6.1 · Local Faster-Whisper</Badge>
+            <Badge tone="primary">Phase 6.2 · Faster-Whisper + Pyannote Community-1</Badge>
           </div>
           <p className="mt-1 text-sm text-[#64748B]">
-            Private server-side speech-to-text for Hindi, Marathi, and English real estate recordings with timestamped audio review.
+            Private local speech-to-text and multi-speaker diarization for Hindi, Marathi, and English recordings.
           </p>
         </div>
 
@@ -457,16 +461,16 @@ export function AiInsightsPage() {
           <StaggerCard>
             <Card className="p-4">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-[#64748B]">Processed Audio</span>
-                <Languages className="h-4 w-4 text-[#0F172A]" />
+                <span className="text-xs font-medium text-[#64748B]">Speakers Analyzed</span>
+                <Users className="h-4 w-4 text-[#2563EB]" />
               </div>
               <p className="mt-2 text-2xl font-bold text-[#0F172A] tabular-nums">
-                {formatDuration(overview?.total_processed_audio_seconds ?? 0)}
+                {overview?.diarization_completed_count ?? 0}
               </p>
               <p className="mt-1 truncate text-[11px] text-[#64748B]">
-                {overview?.languages_detected.length
-                  ? `Detected: ${overview.languages_detected.map((l) => l.toUpperCase()).join(', ')}`
-                  : 'Auto multilingual'}
+                {(overview?.diarization_active_jobs ?? 0) > 0
+                  ? `${overview?.diarization_active_jobs} active · ${formatDuration(overview?.total_processed_audio_seconds ?? 0)} transcribed`
+                  : `${formatDuration(overview?.total_processed_audio_seconds ?? 0)} audio · ${(overview?.languages_detected.length ? overview.languages_detected.map((l) => l.toUpperCase()).join(', ') : 'Auto')}`}
               </p>
             </Card>
           </StaggerCard>
@@ -779,6 +783,7 @@ export function AiInsightsPage() {
                     <th className="px-4 py-3">Attribution</th>
                     <th className="px-4 py-3">Audio</th>
                     <th className="px-4 py-3">Language &amp; Segments</th>
+                    <th className="px-4 py-3">Speakers</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3">Uploaded</th>
                     <th className="px-5 py-3 text-right">Actions</th>
@@ -841,6 +846,33 @@ export function AiInsightsPage() {
                             </div>
                           ) : (
                             <span className="text-[#94A3B8]">Pending result</span>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-3.5 text-xs">
+                          {rec.diarization_status === 'COMPLETED' ? (
+                            <div className="space-y-1">
+                              <Badge tone={rec.possible_additional_speaker ? 'warning' : 'success'}>
+                                {rec.detected_speaker_count ?? 0}{' '}
+                                {(rec.detected_speaker_count ?? 0) === 1 ? 'Speaker' : 'Speakers'}
+                              </Badge>
+                              {rec.possible_additional_speaker && (
+                                <p className="text-[11px] font-medium text-amber-700">
+                                  Possible extra speaker
+                                </p>
+                              )}
+                            </div>
+                          ) : rec.diarization_status === 'QUEUED' ||
+                            rec.diarization_status === 'PROCESSING' ? (
+                            <Badge tone="primary">
+                              {rec.diarization_status === 'QUEUED'
+                                ? 'Speakers Queued'
+                                : 'Analyzing Speakers'}
+                            </Badge>
+                          ) : rec.diarization_status === 'FAILED' ? (
+                            <Badge tone="error">Diarization Failed</Badge>
+                          ) : (
+                            <span className="text-[#94A3B8]">Not analyzed</span>
                           )}
                         </td>
 
@@ -942,16 +974,16 @@ export function AiInsightsPage() {
 
       {/* Section D: Honest Phase 6.2+ Roadmap Strip */}
       <div className="grid gap-4 md:grid-cols-2">
-        <Card className="border-dashed bg-slate-50/70 p-5">
+        <Card className="border-emerald-200/80 bg-emerald-50/40 p-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
-              <Users className="h-4 w-4 text-[#2563EB]" />
-              <span>Speaker Diarization &amp; Role Attribution</span>
+              <Users className="h-4 w-4 text-[#10B981]" />
+              <span>Local Speaker Diarization Active</span>
             </div>
-            <Badge tone="neutral">Upcoming · Phase 6.2</Badge>
+            <Badge tone="success">Active · Phase 6.2</Badge>
           </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-[#64748B]">
-            Stereo channels from uploaded recordings are stored untouched so Phase 6.2 can attribute spoken segments cleanly between Salesperson and Customer.
+          <p className="mt-1.5 text-xs leading-relaxed text-[#475569]">
+            Pyannote Community-1 runs locally on CPU to separate speakers, highlight overlapping speech, and support Admin-verified role assignments without altering original transcripts.
           </p>
         </Card>
 

@@ -42,7 +42,7 @@ const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Employees', path: '/employees', icon: UserCheck },
   { label: 'Calls and Recordings', path: '/calls', icon: PhoneCall },
   { label: 'Calling Settings', path: '/calling-settings', icon: ShieldCheck },
-  { label: 'AI Insights', path: '/ai-insights', icon: Sparkles, badge: 'Phase 6.1' },
+  { label: 'AI Insights', path: '/ai-insights', icon: Sparkles, badge: 'Phase 6.2' },
   { label: 'Construction Progress', path: '/construction', icon: HardHat },
   { label: 'Bookings', path: '/bookings', icon: ClipboardCheck },
   { label: 'Reports', path: '/reports', icon: BarChart3 },

@@ -21,16 +21,19 @@ import {
   X,
 } from 'lucide-react'
 
+import { SpeakerTimelinePanel } from './SpeakerTimelinePanel'
 import { Button } from './ui/Button'
 import { AlertBanner } from './ui/Feedback'
 import { Badge, Skeleton } from './ui/Primitives'
 import { ApiError, transcriptionApi } from '../lib/api'
 import {
+  SPEAKER_ROLE_META,
   TRANSCRIPTION_JOB_STATUS_META,
   formatBytes,
   formatDateTime,
   formatDuration,
   formatLanguageLabel,
+  getSpeakerColorStyle,
 } from '../lib/format'
 import type {
   AudioRecordingDetailItem,
@@ -72,6 +75,7 @@ function TranscriptionDetailWorkspace({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  const [normalizedStream, setNormalizedStream] = useState(false)
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
   const [audioLoading, setAudioLoading] = useState(true)
   const [audioError, setAudioError] = useState<string | null>(null)
@@ -82,11 +86,20 @@ function TranscriptionDetailWorkspace({
   const [mediaDuration, setMediaDuration] = useState(0)
   const [playbackRate, setPlaybackRate] = useState(1)
 
-  const [viewMode, setViewMode] = useState<'segments' | 'paragraph'>('segments')
+  const [viewMode, setViewMode] = useState<'speaker' | 'segments' | 'paragraph'>(
+    'speaker',
+  )
+  const [speakerFilter, setSpeakerFilter] = useState<string>('ALL')
   const [segmentQuery, setSegmentQuery] = useState('')
   const [copied, setCopied] = useState(false)
+
+  // Phase 6.1 & 6.2 actions
   const [actionLoading, setActionLoading] = useState(false)
-  const [exportingFormat, setExportingFormat] = useState<TranscriptExportFormat | null>(null)
+  const [diarizationActionLoading, setDiarizationActionLoading] = useState(false)
+  const [autoSpeakerCount, setAutoSpeakerCount] = useState(true)
+  const [expectedSpeakersInput, setExpectedSpeakersInput] = useState('')
+  const [exportingFormat, setExportingFormat] =
+    useState<TranscriptExportFormat | null>(null)
 
   const loadDetail = useCallback(async (id: string, silent = false) => {
     if (!silent) {
@@ -98,7 +111,9 @@ function TranscriptionDetailWorkspace({
       setError(null)
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : 'Unable to load recording workspace.',
+        err instanceof ApiError
+          ? err.message
+          : 'Unable to load recording workspace.',
       )
     } finally {
       if (!silent) {
@@ -119,10 +134,18 @@ function TranscriptionDetailWorkspace({
         setDetail(rec)
         setError(null)
         setLoading(false)
+        if (!rec.latest_diarization_result) {
+          setViewMode('segments')
+        } else {
+          setViewMode('speaker')
+        }
 
         if (rec.status === 'AVAILABLE') {
           try {
-            const url = await transcriptionApi.fetchAudioStreamObjectUrl(recordingId)
+            const url = await transcriptionApi.fetchAudioStreamObjectUrl(
+              recordingId,
+              normalizedStream,
+            )
             if (cancelled) {
               URL.revokeObjectURL(url)
               return
@@ -142,7 +165,9 @@ function TranscriptionDetailWorkspace({
       } catch (err) {
         if (!cancelled) {
           setError(
-            err instanceof ApiError ? err.message : 'Unable to load recording workspace.',
+            err instanceof ApiError
+              ? err.message
+              : 'Unable to load recording workspace.',
           )
           setLoading(false)
         }
@@ -161,7 +186,7 @@ function TranscriptionDetailWorkspace({
         URL.revokeObjectURL(activeBlobUrl)
       }
     }
-  }, [recordingId])
+  }, [recordingId, normalizedStream])
 
   // Escape-to-close listener
   useEffect(() => {
@@ -172,18 +197,30 @@ function TranscriptionDetailWorkspace({
     return () => window.removeEventListener('keydown', handleKey)
   }, [onClose])
 
-  const activeJobStatus = detail?.latest_job?.status
+  const activeTxStatus = detail?.latest_job?.status
+  const activeDiarStatus = detail?.latest_diarization_job?.status
 
-  // Live poll queued/processing transcription status every 2.5 seconds
+  // Live poll active transcription OR diarization jobs every 2.5 seconds
   useEffect(() => {
-    if (activeJobStatus !== 'QUEUED' && activeJobStatus !== 'PROCESSING') return
+    const txActive =
+      activeTxStatus === 'QUEUED' || activeTxStatus === 'PROCESSING'
+    const diarActive =
+      activeDiarStatus === 'QUEUED' || activeDiarStatus === 'PROCESSING'
+    if (!txActive && !diarActive) return
 
     const timer = window.setInterval(async () => {
       try {
         const refreshed = await transcriptionApi.getRecording(recordingId)
         setDetail(refreshed)
-        const nextStatus = refreshed.latest_job?.status
-        if (nextStatus === 'COMPLETED' || nextStatus === 'FAILED') {
+        const nextTx = refreshed.latest_job?.status
+        const nextDiar = refreshed.latest_diarization_job?.status
+        if (
+          (txActive && (nextTx === 'COMPLETED' || nextTx === 'FAILED')) ||
+          (diarActive && (nextDiar === 'COMPLETED' || nextDiar === 'FAILED'))
+        ) {
+          if (refreshed.latest_diarization_result) {
+            setViewMode('speaker')
+          }
           onUpdated?.()
         }
       } catch {
@@ -192,7 +229,7 @@ function TranscriptionDetailWorkspace({
     }, 2500)
 
     return () => window.clearInterval(timer)
-  }, [recordingId, activeJobStatus, onUpdated])
+  }, [recordingId, activeTxStatus, activeDiarStatus, onUpdated])
 
   useEffect(() => {
     if (audioRef.current) {
@@ -219,7 +256,7 @@ function TranscriptionDetailWorkspace({
     setCurrentTime(bounded)
     if (autoPlay && el.paused) {
       void el.play().catch(() => {
-        // User gesture policy fallback
+        // Browser autoplay policy fallback
       })
     }
   }
@@ -228,7 +265,7 @@ function TranscriptionDetailWorkspace({
     seekToSeconds(currentTime + delta, false)
   }
 
-  async function handleStartJob() {
+  async function handleStartOrRetranscribe() {
     if (!detail) return
     setActionLoading(true)
     setError(null)
@@ -237,13 +274,17 @@ function TranscriptionDetailWorkspace({
       await loadDetail(detail.id, true)
       onUpdated?.()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not queue transcription job.')
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not queue transcription job.',
+      )
     } finally {
       setActionLoading(false)
     }
   }
 
-  async function handleRetryJob() {
+  async function handleRetryTxJob() {
     if (!detail?.latest_job) return
     setActionLoading(true)
     setError(null)
@@ -252,17 +293,102 @@ function TranscriptionDetailWorkspace({
       await loadDetail(detail.id, true)
       onUpdated?.()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not retry transcription job.')
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not retry transcription job.',
+      )
     } finally {
       setActionLoading(false)
     }
   }
 
-  async function handleCopyTranscript() {
-    const text = detail?.latest_result?.full_text
-    if (!text) return
+  async function handleAnalyzeSpeakers() {
+    if (!detail) return
+    setDiarizationActionLoading(true)
+    setError(null)
+    const parsedExpected = expectedSpeakersInput.trim()
+      ? Number.parseInt(expectedSpeakersInput.trim(), 10)
+      : null
+    if (!autoSpeakerCount && (!parsedExpected || parsedExpected < 1)) {
+      setError('Enter Expected Speakers (1–20) when Auto-Detect Speaker Count is unchecked.')
+      setDiarizationActionLoading(false)
+      return
+    }
     try {
-      await navigator.clipboard.writeText(text)
+      await transcriptionApi.startDiarization(detail.id, {
+        auto_speaker_count: autoSpeakerCount,
+        expected_speakers:
+          parsedExpected && Number.isFinite(parsedExpected) ? parsedExpected : null,
+      })
+      await loadDetail(detail.id, true)
+      onUpdated?.()
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not queue speaker diarization job.',
+      )
+    } finally {
+      setDiarizationActionLoading(false)
+    }
+  }
+
+  async function handleRetryDiarizationJob() {
+    if (!detail?.latest_diarization_job) return
+    setDiarizationActionLoading(true)
+    setError(null)
+    try {
+      await transcriptionApi.retryDiarizationJob(detail.latest_diarization_job.id)
+      await loadDetail(detail.id, true)
+      onUpdated?.()
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not retry speaker diarization.',
+      )
+    } finally {
+      setDiarizationActionLoading(false)
+    }
+  }
+
+  async function handleRealignSpeakers() {
+    if (!detail) return
+    setDiarizationActionLoading(true)
+    setError(null)
+    try {
+      await transcriptionApi.realignSpeakers(detail.id)
+      await loadDetail(detail.id, true)
+      onUpdated?.()
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not realign speakers against transcript.',
+      )
+    } finally {
+      setDiarizationActionLoading(false)
+    }
+  }
+
+  async function handleCopyTranscript() {
+    const latestDiar = detail?.latest_diarization_result
+    let textToCopy = detail?.latest_result?.full_text || ''
+    if (viewMode === 'speaker' && latestDiar?.attributed_segments.length) {
+      textToCopy = latestDiar.attributed_segments
+        .map((s) => {
+          const spkName =
+            s.attribution_status === 'UNCERTAIN'
+              ? 'Uncertain Speaker'
+              : s.display_name || s.speaker_label
+          return `[${formatDuration(s.start_seconds)} -> ${formatDuration(s.end_seconds)}] ${spkName}: ${s.text}`
+        })
+        .join('\n')
+    }
+    if (!textToCopy) return
+    try {
+      await navigator.clipboard.writeText(textToCopy)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 2000)
     } catch {
@@ -274,41 +400,84 @@ function TranscriptionDetailWorkspace({
     if (!detail) return
     setExportingFormat(format)
     try {
-      await transcriptionApi.downloadExport(
-        detail.id,
-        format,
-        `${detail.title.replace(/[^a-zA-Z0-9_-]+/g, '_')}.${format}`,
-      )
+      const slug = detail.title.replace(/[^a-zA-Z0-9_-]+/g, '_')
+      if (viewMode === 'speaker' && detail.latest_diarization_result) {
+        await transcriptionApi.downloadSpeakerExport(
+          detail.id,
+          format,
+          `${slug}_speakers.${format}`,
+        )
+      } else {
+        await transcriptionApi.downloadExport(
+          detail.id,
+          format,
+          `${slug}.${format}`,
+        )
+      }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : `Failed exporting ${format.toUpperCase()}.`)
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : `Failed exporting ${format.toUpperCase()}.`,
+      )
     } finally {
       setExportingFormat(null)
     }
   }
 
   const latestResult = detail?.latest_result ?? null
-  const segments = useMemo(
-    () => latestResult?.segments ?? [],
-    [latestResult],
+  const latestDiarization = detail?.latest_diarization_result ?? null
+
+  const rawSegments = useMemo(() => latestResult?.segments ?? [], [latestResult])
+  const attributedSegments = useMemo(
+    () => latestDiarization?.attributed_segments ?? [],
+    [latestDiarization],
+  )
+  const orderedSpeakerLabels = useMemo(
+    () => (latestDiarization?.speakers ?? []).map((s) => s.speaker_label),
+    [latestDiarization],
   )
 
-  const filteredSegments = useMemo(() => {
+  const filteredRawSegments = useMemo(() => {
     const q = segmentQuery.trim().toLowerCase()
-    if (!q) return segments
-    return segments.filter((s) => s.text.toLowerCase().includes(q))
-  }, [segments, segmentQuery])
+    if (!q) return rawSegments
+    return rawSegments.filter((s) => s.text.toLowerCase().includes(q))
+  }, [rawSegments, segmentQuery])
+
+  const filteredAttributedSegments = useMemo(() => {
+    const q = segmentQuery.trim().toLowerCase()
+    return attributedSegments.filter((s) => {
+      if (speakerFilter !== 'ALL' && s.speaker_label !== speakerFilter) {
+        return false
+      }
+      if (q && !s.text.toLowerCase().includes(q)) {
+        return false
+      }
+      return true
+    })
+  }, [attributedSegments, speakerFilter, segmentQuery])
 
   const effectiveDuration =
     mediaDuration > 0 && Number.isFinite(mediaDuration)
       ? mediaDuration
       : detail?.duration_seconds ?? 0
 
-  const jobMeta =
+  const txJobMeta =
     TRANSCRIPTION_JOB_STATUS_META[detail?.latest_job?.status ?? 'UNPROCESSED']
+  const diarStatus = detail?.diarization_status ?? 'NOT_STARTED'
+  const diarMeta =
+    diarStatus === 'NOT_STARTED'
+      ? { label: 'Speakers Not Analyzed', tone: 'neutral' as const }
+      : TRANSCRIPTION_JOB_STATUS_META[diarStatus]
+
+  const isTxRunning =
+    activeTxStatus === 'QUEUED' || activeTxStatus === 'PROCESSING'
+  const isDiarRunning =
+    activeDiarStatus === 'QUEUED' || activeDiarStatus === 'PROCESSING'
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="studio-modal-title"
@@ -318,16 +487,17 @@ function TranscriptionDetailWorkspace({
         onClick={onClose}
       />
 
-      <div className="relative z-10 flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xl">
+      <div className="relative z-10 flex max-h-[94vh] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xl">
         {/* Top Modal Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] bg-[#F8FAFC] px-6 py-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded-md bg-[#0F172A] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">
                 <Sparkles className="h-3 w-3 text-[#60A5FA]" />
-                Transcription Studio
+                AI Transcription &amp; Speaker Studio
               </span>
-              {detail && <Badge tone={jobMeta.tone}>{jobMeta.label}</Badge>}
+              {detail && <Badge tone={txJobMeta.tone}>{txJobMeta.label}</Badge>}
+              {detail && <Badge tone={diarMeta.tone}>{diarMeta.label}</Badge>}
               {detail && (
                 <Badge tone="neutral">
                   {detail.source_type === 'MANUAL_UPLOAD'
@@ -380,28 +550,46 @@ function TranscriptionDetailWorkspace({
             <div className="grid gap-6 lg:grid-cols-12">
               <div className="space-y-4 lg:col-span-5">
                 <Skeleton className="h-44 w-full" />
-                <Skeleton className="h-40 w-full" />
+                <Skeleton className="h-48 w-full" />
               </div>
               <div className="space-y-4 lg:col-span-7">
-                <Skeleton className="h-80 w-full" />
+                <Skeleton className="h-96 w-full" />
               </div>
             </div>
           ) : detail ? (
             <div className="grid gap-6 lg:grid-cols-12">
-              {/* LEFT PANEL: Audio Player, Metadata & Worker State */}
+              {/* LEFT PANEL: Audio Playback, Diarization Timeline, Job Controls & Metadata */}
               <div className="space-y-5 lg:col-span-5">
                 {/* Secure Audio Player Card */}
                 <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Volume2 className="h-4 w-4 text-[#2563EB]" />
                       <span className="text-xs font-semibold uppercase tracking-wide text-[#0F172A]">
                         Private Audio Playback
                       </span>
                     </div>
-                    <span className="text-xs font-medium text-[#64748B] tabular-nums">
-                      {formatDuration(currentTime)} / {formatDuration(effectiveDuration)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsPlaying(false)
+                          setAudioLoading(true)
+                          setNormalizedStream((v) => !v)
+                        }}
+                        title="Toggle seek-normalized 16kHz PCM WAV stream for frame-exact timeline alignment"
+                        className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                          normalizedStream
+                            ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
+                            : 'border-[#E2E8F0] bg-white text-[#64748B] hover:text-[#0F172A]'
+                        }`}
+                      >
+                        {normalizedStream ? 'Normalized 16kHz' : 'Original Audio'}
+                      </button>
+                      <span className="text-xs font-medium text-[#64748B] tabular-nums">
+                        {formatDuration(currentTime)} / {formatDuration(effectiveDuration)}
+                      </span>
+                    </div>
                   </div>
 
                   {detail.status !== 'AVAILABLE' ? (
@@ -505,13 +693,130 @@ function TranscriptionDetailWorkspace({
                   )}
                 </div>
 
-                {/* Engine & Job Execution Card */}
+                {/* Phase 6.2 Speaker Analysis Controls */}
+                <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Users className="h-4 w-4 text-[#2563EB]" />
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-[#0F172A]">
+                        Phase 6.2 · Speaker Analysis
+                      </h3>
+                    </div>
+                    <Badge tone={diarMeta.tone}>{diarMeta.label}</Badge>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="flex items-center gap-2 text-xs text-[#0F172A] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={autoSpeakerCount}
+                        onChange={(e) => setAutoSpeakerCount(e.target.checked)}
+                        className="h-4 w-4 rounded border-[#CBD5E1] text-[#2563EB] focus:ring-[#2563EB]"
+                      />
+                      <span>Auto-detect speaker count</span>
+                    </label>
+
+                    <div>
+                      <label
+                        htmlFor="expected-speakers-input"
+                        className="block text-[11px] font-medium text-[#64748B]"
+                      >
+                        {autoSpeakerCount
+                          ? 'Expected Speakers (Extra-Voice Alert)'
+                          : 'Exact Speaker Count *'}
+                      </label>
+                      <input
+                        id="expected-speakers-input"
+                        type="number"
+                        min={1}
+                        max={20}
+                        placeholder={autoSpeakerCount ? 'Optional (e.g. 2)' : 'Required (e.g. 2)'}
+                        value={expectedSpeakersInput}
+                        onChange={(e) => setExpectedSpeakersInput(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      disabled={detail.status !== 'AVAILABLE' || isDiarRunning}
+                      isLoading={diarizationActionLoading}
+                      leftIcon={<Users className="h-3.5 w-3.5" />}
+                      onClick={() => void handleAnalyzeSpeakers()}
+                    >
+                      {latestDiarization ? 'Re-run Speaker Analysis' : 'Analyze Speakers'}
+                    </Button>
+
+                    {latestDiarization?.is_stale_against_transcript && latestResult && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        isLoading={diarizationActionLoading}
+                        onClick={() => void handleRealignSpeakers()}
+                      >
+                        Re-align to New Transcript
+                      </Button>
+                    )}
+
+                    {diarStatus === 'FAILED' && detail.latest_diarization_job && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        isLoading={diarizationActionLoading}
+                        onClick={() => void handleRetryDiarizationJob()}
+                      >
+                        Retry Analysis
+                      </Button>
+                    )}
+                  </div>
+
+                  {isDiarRunning && (
+                    <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#2563EB] border-t-transparent" />
+                      <span>
+                        {activeDiarStatus === 'QUEUED'
+                          ? 'Queued for local Pyannote Community-1 worker. Checking automatically...'
+                          : 'Detecting speaker turns locally on CPU...'}
+                      </span>
+                    </div>
+                  )}
+
+                  {diarStatus === 'FAILED' && detail.latest_diarization_job?.error_message && (
+                    <AlertBanner tone="error" title="Speaker Diarization Failed">
+                      {detail.latest_diarization_job.error_message}
+                    </AlertBanner>
+                  )}
+
+                  <p className="text-[11px] text-[#64748B]">
+                    Engine: <code className="font-mono text-[#0F172A]">pyannote/speaker-diarization-community-1</code> (CC-BY-4.0 · Local CPU)
+                  </p>
+                </div>
+
+                {/* Real Multi-Track Speaker Timeline + Roles + Statistics */}
+                {latestDiarization && (
+                  <SpeakerTimelinePanel
+                    recordingId={detail.id}
+                    result={latestDiarization}
+                    audioDurationSeconds={effectiveDuration}
+                    currentTime={currentTime}
+                    onSeek={seekToSeconds}
+                    onSpeakerUpdated={() => loadDetail(detail.id, true)}
+                  />
+                )}
+
+                {/* Transcription Job & Engine Status */}
                 <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-[#0F172A]">
                       Transcription Job &amp; Engine
                     </h3>
-                    <Badge tone={jobMeta.tone}>{jobMeta.label}</Badge>
+                    <Badge tone={txJobMeta.tone}>{txJobMeta.label}</Badge>
                   </div>
 
                   {detail.latest_job ? (
@@ -524,9 +829,9 @@ function TranscriptionDetailWorkspace({
                         </p>
                       </div>
                       <div>
-                        <p className="text-[#64748B]">Attempts</p>
-                        <p className="mt-0.5 font-semibold text-[#0F172A]">
-                          {detail.latest_job.attempt_number} / {detail.latest_job.max_attempts}
+                        <p className="text-[#64748B]">Decoded Duration</p>
+                        <p className="mt-0.5 font-semibold text-[#0F172A] tabular-nums">
+                          {formatDuration(detail.duration_seconds)} ({detail.duration_seconds.toFixed(2)}s)
                         </p>
                       </div>
                       <div>
@@ -550,18 +855,18 @@ function TranscriptionDetailWorkspace({
                     </p>
                   )}
 
-                  {(activeJobStatus === 'QUEUED' || activeJobStatus === 'PROCESSING') && (
+                  {isTxRunning && (
                     <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
                       <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#2563EB] border-t-transparent" />
                       <span>
-                        {activeJobStatus === 'QUEUED'
-                          ? 'Queued for the background Faster-Whisper worker. Checking status automatically...'
-                          : 'Worker is currently processing audio locally on CPU. Checking for transcript...'}
+                        {activeTxStatus === 'QUEUED'
+                          ? 'Queued for Faster-Whisper worker...'
+                          : 'Transcribing locally on CPU...'}
                       </span>
                     </div>
                   )}
 
-                  {activeJobStatus === 'FAILED' && (
+                  {activeTxStatus === 'FAILED' && (
                     <AlertBanner
                       tone="error"
                       title="Transcription Failed"
@@ -570,7 +875,7 @@ function TranscriptionDetailWorkspace({
                           type="button"
                           size="sm"
                           variant="outline"
-                          onClick={handleRetryJob}
+                          onClick={() => void handleRetryTxJob()}
                           isLoading={actionLoading}
                         >
                           Retry Job
@@ -581,21 +886,23 @@ function TranscriptionDetailWorkspace({
                     </AlertBanner>
                   )}
 
-                  {!detail.latest_job && detail.status === 'AVAILABLE' && (
+                  {!isTxRunning && detail.status === 'AVAILABLE' && (
                     <Button
                       type="button"
-                      variant="primary"
+                      variant={detail.latest_job ? 'outline' : 'primary'}
                       size="sm"
-                      onClick={handleStartJob}
+                      onClick={() => void handleStartOrRetranscribe()}
                       isLoading={actionLoading}
                       leftIcon={<Sparkles className="h-3.5 w-3.5" />}
                     >
-                      Start Local Transcription
+                      {detail.latest_job
+                        ? 'Re-transcribe (New Revision)'
+                        : 'Start Local Transcription'}
                     </Button>
                   )}
                 </div>
 
-                {/* Recording Metadata Card */}
+                {/* Recording Metadata */}
                 <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 space-y-3">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-[#0F172A]">
                     Recording Attribution &amp; Audit Metadata
@@ -650,61 +957,51 @@ function TranscriptionDetailWorkspace({
                   )}
                 </div>
 
-                {/* Human Verification Notice + Phase 6.2/6.3 Future Milestones */}
+                {/* Human Verification Notice + Phase 6.3 Upcoming Card */}
                 <AlertBanner tone="info" title="Human Verification Required">
-                  Automated AI transcripts preserve spoken Hindi, Marathi, and English locally. Always confirm quoted numbers or commitments by replaying the recording.
+                  Language certainty measures automatic language classification probability — not transcription word accuracy or voice identity. Always verify spoken figures and participant roles against audio playback.
                 </AlertBanner>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-slate-50/70 p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
-                        <Users className="h-3.5 w-3.5 text-[#64748B]" />
-                        Speaker Separation
-                      </span>
-                      <Badge tone="neutral">Phase 6.2</Badge>
-                    </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[#64748B]">
-                      Original multi-channel audio is preserved for future Salesperson vs Customer speaker attribution.
-                    </p>
+                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-slate-50/70 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
+                      <ShieldAlert className="h-3.5 w-3.5 text-[#64748B]" />
+                      Suspicious Conversation &amp; Price Audit
+                    </span>
+                    <Badge tone="neutral">Upcoming · Phase 6.3</Badge>
                   </div>
-                  <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-slate-50/70 p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
-                        <ShieldAlert className="h-3.5 w-3.5 text-[#64748B]" />
-                        Price &amp; Fraud Audit
-                      </span>
-                      <Badge tone="neutral">Phase 6.3</Badge>
-                    </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[#64748B]">
-                      Automated suspicious statement &amp; official price comparison analysis coming in Phase 6.3+.
-                    </p>
-                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-[#64748B]">
+                    AI-assisted cash/side-deal detection and official pricing ledger cross-checks remain cleanly deferred to Phase 6.3+.
+                  </p>
                 </div>
               </div>
 
-              {/* RIGHT PANEL: Multilingual Timestamped Transcript & Export */}
+              {/* RIGHT PANEL: Speaker-Attributed & Original Timestamped Transcript */}
               <div className="flex flex-col rounded-xl border border-[#E2E8F0] bg-white lg:col-span-7">
                 {/* Transcript Header & Export Toolbar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
                       <FileText className="h-4 w-4 text-[#2563EB]" />
-                      <span>Transcript</span>
+                      <span>
+                        {viewMode === 'speaker' && latestDiarization
+                          ? 'Speaker-Wise Transcript'
+                          : 'Transcript'}
+                      </span>
                     </div>
                     {latestResult?.detected_language && (
-                      <Badge tone="primary">
+                      <Badge
+                        tone="primary"
+                        className="cursor-help"
+                      >
                         <Languages className="h-3 w-3" />
-                        {formatLanguageLabel(latestResult.detected_language)}
-                        {latestResult.language_probability !== null
-                          ? ` (${Math.round(latestResult.language_probability * 100)}%)`
-                          : ''}
+                        <span title="Detected Language Probability — indicates automatic language identification certainty, not ASR word accuracy">
+                          Lang ID: {formatLanguageLabel(latestResult.detected_language)}
+                          {latestResult.language_probability !== null
+                            ? ` · ${Math.round(latestResult.language_probability * 100)}% detection prob.`
+                            : ''}
+                        </span>
                       </Badge>
-                    )}
-                    {latestResult && (
-                      <span className="text-xs text-[#64748B]">
-                        {latestResult.segment_count} segments
-                      </span>
                     )}
                   </div>
 
@@ -721,95 +1018,272 @@ function TranscriptionDetailWorkspace({
                             <Copy className="h-3.5 w-3.5" />
                           )
                         }
-                        onClick={handleCopyTranscript}
+                        onClick={() => void handleCopyTranscript()}
                       >
                         {copied ? 'Copied' : 'Copy'}
                       </Button>
-                      {(['txt', 'srt', 'vtt'] as TranscriptExportFormat[]).map((fmt) => (
-                        <Button
-                          key={fmt}
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          isLoading={exportingFormat === fmt}
-                          leftIcon={<Download className="h-3.5 w-3.5" />}
-                          onClick={() => void handleExport(fmt)}
-                        >
-                          {fmt.toUpperCase()}
-                        </Button>
-                      ))}
+                      {(['txt', 'srt', 'vtt'] as TranscriptExportFormat[]).map(
+                        (fmt) => (
+                          <Button
+                            key={fmt}
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            isLoading={exportingFormat === fmt}
+                            leftIcon={<Download className="h-3.5 w-3.5" />}
+                            onClick={() => void handleExport(fmt)}
+                          >
+                            {viewMode === 'speaker' && latestDiarization
+                              ? `Speaker ${fmt.toUpperCase()}`
+                              : fmt.toUpperCase()}
+                          </Button>
+                        ),
+                      )}
                     </div>
                   )}
                 </div>
 
-                {/* Filter & View Switcher */}
-                {latestResult && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2.5">
-                    <div className="relative flex-1 min-w-[200px]">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#64748B]" />
-                      <input
-                        type="search"
-                        value={segmentQuery}
-                        onChange={(e) => setSegmentQuery(e.target.value)}
-                        placeholder="Search within transcript segments..."
-                        className="w-full rounded-lg border border-[#E2E8F0] bg-white py-1.5 pl-8 pr-3 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
-                      />
+                {/* Filter, Speaker Chips & View Switcher */}
+                {(latestResult || latestDiarization) && (
+                  <div className="space-y-2.5 border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="relative flex-1 min-w-[200px]">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#64748B]" />
+                        <input
+                          type="search"
+                          value={segmentQuery}
+                          onChange={(e) => setSegmentQuery(e.target.value)}
+                          placeholder="Search transcript sentences..."
+                          className="w-full rounded-lg border border-[#E2E8F0] bg-white py-1.5 pl-8 pr-3 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
+                        />
+                      </div>
+
+                      <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-white p-0.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('speaker')}
+                          className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                            viewMode === 'speaker'
+                              ? 'bg-[#0F172A] text-white'
+                              : 'text-[#64748B] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          Speaker-Wise ({attributedSegments.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('segments')}
+                          className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                            viewMode === 'segments'
+                              ? 'bg-[#0F172A] text-white'
+                              : 'text-[#64748B] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          Original ({rawSegments.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('paragraph')}
+                          className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                            viewMode === 'paragraph'
+                              ? 'bg-[#0F172A] text-white'
+                              : 'text-[#64748B] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          Full Text
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-white p-0.5 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setViewMode('segments')}
-                        className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                          viewMode === 'segments'
-                            ? 'bg-[#0F172A] text-white'
-                            : 'text-[#64748B] hover:text-[#0F172A]'
-                        }`}
-                      >
-                        Timestamps ({segments.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setViewMode('paragraph')}
-                        className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
-                          viewMode === 'paragraph'
-                            ? 'bg-[#0F172A] text-white'
-                            : 'text-[#64748B] hover:text-[#0F172A]'
-                        }`}
-                      >
-                        Full Text
-                      </button>
-                    </div>
+                    {viewMode === 'speaker' && latestDiarization && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSpeakerFilter('ALL')}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                            speakerFilter === 'ALL'
+                              ? 'bg-[#0F172A] text-white'
+                              : 'border border-[#E2E8F0] bg-white text-[#64748B] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          All Speakers
+                        </button>
+                        {latestDiarization.speakers.map((spk, idx) => {
+                          const style = getSpeakerColorStyle(
+                            spk.speaker_label,
+                            orderedSpeakerLabels,
+                          )
+                          const active = speakerFilter === spk.speaker_label
+                          return (
+                            <button
+                              key={spk.id}
+                              type="button"
+                              onClick={() => setSpeakerFilter(spk.speaker_label)}
+                              className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                                active
+                                  ? `${style.bar} border-transparent text-white`
+                                  : `${style.bg} ${style.text} ${style.border}`
+                              }`}
+                            >
+                              {spk.display_name || `Speaker ${idx + 1}`}
+                            </button>
+                          )
+                        })}
+                        {attributedSegments.some(
+                          (s) => s.attribution_status === 'UNCERTAIN',
+                        ) && (
+                          <button
+                            type="button"
+                            onClick={() => setSpeakerFilter('UNCERTAIN')}
+                            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                              speakerFilter === 'UNCERTAIN'
+                                ? 'bg-slate-700 border-transparent text-white'
+                                : 'bg-slate-100 text-[#475569] border-slate-300'
+                            }`}
+                          >
+                            Uncertain
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {/* Transcript Content Container */}
-                <div className="flex-1 overflow-y-auto p-4 max-h-[540px]">
-                  {!latestResult ? (
+                <div className="flex-1 overflow-y-auto p-4 max-h-[760px]">
+                  {viewMode === 'speaker' ? (
+                    !latestDiarization ? (
+                      <div className="flex flex-col items-center justify-center py-14 text-center">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#2563EB]">
+                          <Users className="h-5 w-5" />
+                        </div>
+                        <h4 className="mt-3 text-sm font-semibold text-[#0F172A]">
+                          {isDiarRunning
+                            ? 'Analyzing Speakers Locally...'
+                            : 'Speaker Diarization Not Run Yet'}
+                        </h4>
+                        <p className="mt-1 max-w-sm text-xs text-[#64748B]">
+                          {isDiarRunning
+                            ? 'Ensure `python -m app.workers.diarization_worker` is running on the server. Speaker-attributed sentences and interactive intervals will appear automatically.'
+                            : 'Click "Analyze Speakers" on the left panel to detect distinct voices, overlaps, and align transcript blocks without modifying the original transcript.'}
+                        </p>
+                      </div>
+                    ) : !latestResult ? (
+                      <p className="py-10 text-center text-xs text-[#64748B]">
+                        Speakers detected cleanly ({latestDiarization.detected_speaker_count}); run Local Transcription to populate speaker-attributed sentences.
+                      </p>
+                    ) : filteredAttributedSegments.length === 0 ? (
+                      <p className="py-10 text-center text-xs text-[#64748B]">
+                        No attributed speaker segments match your current filter.
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {filteredAttributedSegments.map((seg) => {
+                          const isActive =
+                            currentTime >= seg.start_seconds &&
+                            currentTime <=
+                              Math.max(seg.end_seconds, seg.start_seconds + 0.1)
+                          const spkColor = getSpeakerColorStyle(
+                            seg.speaker_label,
+                            orderedSpeakerLabels,
+                          )
+                          const spkIdx = orderedSpeakerLabels.indexOf(
+                            seg.speaker_label,
+                          )
+                          const roleMeta = seg.assigned_role
+                            ? SPEAKER_ROLE_META[seg.assigned_role]
+                            : null
+                          const headerLabel =
+                            seg.attribution_status === 'UNCERTAIN'
+                              ? 'Uncertain Speaker'
+                              : seg.display_name ||
+                                (spkIdx >= 0
+                                  ? `Speaker ${spkIdx + 1} (${seg.speaker_label})`
+                                  : seg.speaker_label)
+
+                          return (
+                            <button
+                              key={seg.id}
+                              type="button"
+                              onClick={() => seekToSeconds(seg.start_seconds, true)}
+                              className={`w-full rounded-xl border p-3.5 text-left transition-all ${
+                                isActive
+                                  ? 'border-[#2563EB] bg-blue-50/75 shadow-2xs'
+                                  : 'border-[#E2E8F0] bg-white hover:border-slate-300 hover:bg-[#F8FAFC]'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex h-5 w-5 items-center justify-center rounded-md border text-[10px] font-bold ${spkColor.bg} ${spkColor.text} ${spkColor.border}`}
+                                  >
+                                    {seg.attribution_status === 'UNCERTAIN'
+                                      ? '?'
+                                      : spkIdx >= 0
+                                        ? `S${spkIdx + 1}`
+                                        : 'S'}
+                                  </span>
+                                  <span className="text-xs font-bold text-[#0F172A]">
+                                    {headerLabel}
+                                  </span>
+                                  {roleMeta &&
+                                    seg.assigned_role !== 'UNKNOWN' && (
+                                      <Badge tone={roleMeta.tone}>
+                                        {roleMeta.label}
+                                      </Badge>
+                                    )}
+                                  {seg.overlap_detected && (
+                                    <Badge tone="warning">Overlap</Badge>
+                                  )}
+                                </div>
+
+                                <span
+                                  className={`rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                                    isActive
+                                      ? 'bg-[#2563EB] text-white'
+                                      : 'bg-slate-100 text-[#475569]'
+                                  }`}
+                                >
+                                  {formatDuration(seg.start_seconds)} –{' '}
+                                  {formatDuration(seg.end_seconds)}
+                                </span>
+                              </div>
+
+                              <p
+                                dir="auto"
+                                className="text-sm leading-relaxed text-[#0F172A]"
+                              >
+                                {seg.text}
+                              </p>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )
+                  ) : !latestResult ? (
                     <div className="flex flex-col items-center justify-center py-14 text-center">
                       <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]">
-                        {activeJobStatus === 'FAILED' ? (
+                        {activeTxStatus === 'FAILED' ? (
                           <AlertTriangle className="h-5 w-5 text-[#EF4444]" />
-                        ) : activeJobStatus === 'QUEUED' ||
-                          activeJobStatus === 'PROCESSING' ? (
+                        ) : isTxRunning ? (
                           <Clock className="h-5 w-5 text-[#2563EB]" />
                         ) : (
                           <FileAudio className="h-5 w-5" />
                         )}
                       </div>
                       <h4 className="mt-3 text-sm font-semibold text-[#0F172A]">
-                        {activeJobStatus === 'QUEUED'
+                        {activeTxStatus === 'QUEUED'
                           ? 'Awaiting Background Worker'
-                          : activeJobStatus === 'PROCESSING'
+                          : activeTxStatus === 'PROCESSING'
                             ? 'Transcribing Audio Locally...'
-                            : activeJobStatus === 'FAILED'
+                            : activeTxStatus === 'FAILED'
                               ? 'No Transcript Available'
                               : 'Not Transcribed Yet'}
                       </h4>
                       <p className="mt-1 max-w-sm text-xs text-[#64748B]">
-                        {activeJobStatus === 'QUEUED' || activeJobStatus === 'PROCESSING'
-                          ? 'Ensure `python -m app.workers.transcription_worker` is running on the server. Timestamped segments will appear here automatically upon completion.'
-                          : activeJobStatus === 'FAILED'
+                        {isTxRunning
+                          ? 'Ensure `python -m app.workers.transcription_worker` is running. Timestamped segments will appear automatically upon completion.'
+                          : activeTxStatus === 'FAILED'
                             ? 'Use Retry Job on the left panel after inspecting the error reason.'
                             : 'Click Start Local Transcription on the left panel to process this recording.'}
                       </p>
@@ -819,20 +1293,22 @@ function TranscriptionDetailWorkspace({
                       dir="auto"
                       className="whitespace-pre-wrap rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-sm leading-7 text-[#0F172A]"
                     >
-                      {latestResult.full_text || 'No audible speech detected in this recording.'}
+                      {latestResult.full_text ||
+                        'No audible speech detected in this recording.'}
                     </div>
-                  ) : filteredSegments.length === 0 ? (
+                  ) : filteredRawSegments.length === 0 ? (
                     <p className="py-10 text-center text-xs text-[#64748B]">
-                      {segments.length === 0
+                      {rawSegments.length === 0
                         ? 'No speech segments detected by VAD filter in this recording.'
                         : `No transcript segments match "${segmentQuery}".`}
                     </p>
                   ) : (
                     <div className="space-y-2">
-                      {filteredSegments.map((seg) => {
+                      {filteredRawSegments.map((seg) => {
                         const isActive =
                           currentTime >= seg.start_seconds &&
-                          currentTime <= Math.max(seg.end_seconds, seg.start_seconds + 0.1)
+                          currentTime <=
+                            Math.max(seg.end_seconds, seg.start_seconds + 0.1)
                         return (
                           <button
                             key={seg.id}

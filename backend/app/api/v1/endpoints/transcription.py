@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from pathlib import Path
 
 from fastapi import (
     APIRouter,
@@ -25,7 +26,17 @@ from app.core.storage import build_audio_range_response
 from app.db.session import get_db
 from app.modules.identity.dependencies import get_client_ip, get_user_agent, require_admin
 from app.modules.identity.models import User
-from app.modules.transcription import service
+from app.modules.transcription import diarization_service, service
+from app.modules.transcription.audio_pipeline import build_normalized_wav_playback_bytes
+from app.modules.transcription.diarization_schemas import (
+    DetectedSpeakerResponse,
+    DiarizationStartRequest,
+    RecordingDiarizationWorkspaceResponse,
+    SpeakerAttributionUpdateRequest,
+    SpeakerDiarizationJobResponse,
+    SpeakerDiarizationResultResponse,
+    SpeakerIntervalResponse,
+)
 from app.modules.transcription.schemas import (
     AudioRecordingDeleteRequest,
     AudioRecordingDetailResponse,
@@ -151,6 +162,7 @@ def get_audio_recording_detail(
 def stream_audio_recording(
     recording_id: uuid.UUID,
     request: Request,
+    normalized: bool = Query(default=False),
     admin_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -163,6 +175,18 @@ def stream_audio_recording(
         ip_address=get_client_ip(request),
         user_agent=get_user_agent(request),
     )
+    if normalized:
+        ext = Path(rec.object_key or rec.original_filename or "audio.bin").suffix or ".bin"
+        wav_bytes = build_normalized_wav_playback_bytes(
+            source_bytes=content,
+            source_extension=ext.lstrip("."),
+        )
+        return build_audio_range_response(
+            content=wav_bytes,
+            media_type="audio/wav",
+            filename=f"{Path(rec.original_filename or 'recording').stem}_normalized.wav",
+            request=request,
+        )
     return build_audio_range_response(
         content=content,
         media_type=rec.mime_type or "audio/mpeg",
@@ -290,6 +314,208 @@ def export_recording_transcript(
     db: Session = Depends(get_db),
 ) -> Response:
     payload, media_type, filename = service.export_transcript_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        export_format=format,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+    return Response(
+        content=payload.encode("utf-8"),
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 6.2: Local Speaker Diarization & Speaker-Attributed Transcript Routes
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/recordings/{recording_id}/diarization/jobs",
+    response_model=SpeakerDiarizationJobResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def start_recording_diarization(
+    recording_id: uuid.UUID,
+    request: Request,
+    payload: DiarizationStartRequest | None = Body(default=None),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> SpeakerDiarizationJobResponse:
+    req = payload or DiarizationStartRequest()
+    return diarization_service.start_diarization_job_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        payload=req,
+        settings=settings,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.get(
+    "/recordings/{recording_id}/diarization",
+    response_model=RecordingDiarizationWorkspaceResponse,
+)
+def get_recording_diarization_workspace(
+    recording_id: uuid.UUID,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> RecordingDiarizationWorkspaceResponse:
+    return diarization_service.get_recording_diarization_workspace_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        settings=settings,
+    )
+
+
+@router.get(
+    "/diarization-jobs/{job_id}",
+    response_model=SpeakerDiarizationJobResponse,
+)
+def get_diarization_job_status(
+    job_id: uuid.UUID,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> SpeakerDiarizationJobResponse:
+    return diarization_service.get_diarization_job_status_for_admin(
+        db, admin_user=admin_user, job_id=job_id
+    )
+
+
+@router.post(
+    "/diarization-jobs/{job_id}/retry",
+    response_model=SpeakerDiarizationJobResponse,
+)
+def retry_diarization_job(
+    job_id: uuid.UUID,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> SpeakerDiarizationJobResponse:
+    return diarization_service.retry_diarization_job_for_admin(
+        db,
+        admin_user=admin_user,
+        job_id=job_id,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.get(
+    "/recordings/{recording_id}/speakers",
+    response_model=list[DetectedSpeakerResponse],
+)
+def get_detected_speakers(
+    recording_id: uuid.UUID,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[DetectedSpeakerResponse]:
+    return diarization_service.list_detected_speakers_for_admin(
+        db, admin_user=admin_user, recording_id=recording_id
+    )
+
+
+@router.get(
+    "/recordings/{recording_id}/speakers/intervals",
+    response_model=list[SpeakerIntervalResponse],
+)
+def get_speaker_intervals(
+    recording_id: uuid.UUID,
+    timeline_kind: str | None = Query(default=None, pattern="^(REGULAR|EXCLUSIVE)$"),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[SpeakerIntervalResponse]:
+    return diarization_service.list_speaker_intervals_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        timeline_kind=timeline_kind,
+    )
+
+
+@router.get(
+    "/recordings/{recording_id}/diarization/transcript",
+    response_model=SpeakerDiarizationResultResponse,
+)
+def get_speaker_attributed_transcript(
+    recording_id: uuid.UUID,
+    speaker_label: str | None = Query(default=None, max_length=64),
+    search: str | None = Query(default=None, max_length=120),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> SpeakerDiarizationResultResponse:
+    return diarization_service.get_speaker_attributed_transcript_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        speaker_label=speaker_label,
+        search=search,
+    )
+
+
+@router.post(
+    "/recordings/{recording_id}/diarization/realign",
+    response_model=SpeakerDiarizationResultResponse,
+)
+def realign_speaker_transcript(
+    recording_id: uuid.UUID,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> SpeakerDiarizationResultResponse:
+    return diarization_service.realign_existing_diarization_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.patch(
+    "/recordings/{recording_id}/speakers/{speaker_id}",
+    response_model=DetectedSpeakerResponse,
+)
+def update_speaker_role_and_label(
+    recording_id: uuid.UUID,
+    speaker_id: uuid.UUID,
+    payload: SpeakerAttributionUpdateRequest,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> DetectedSpeakerResponse:
+    return diarization_service.update_speaker_attribution_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        speaker_id=speaker_id,
+        payload=payload,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.get("/recordings/{recording_id}/diarization/export")
+def export_speaker_attributed_transcript(
+    recording_id: uuid.UUID,
+    request: Request,
+    format: str = Query(default="txt", pattern="^(txt|srt|vtt)$"),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Response:
+    payload, media_type, filename = diarization_service.export_speaker_transcript_for_admin(
         db,
         admin_user=admin_user,
         recording_id=recording_id,

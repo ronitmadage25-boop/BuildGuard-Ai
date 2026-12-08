@@ -31,9 +31,15 @@ from app.modules.transcription.engine import (
 )
 from app.modules.transcription.models import (
     AudioRecording,
+    SpeakerDiarizationJob,
+    SpeakerDiarizationResult,
     TranscriptionJob,
     TranscriptionResult,
     TranscriptionSegment,
+)
+from app.modules.transcription.diarization_service import (
+    _job_to_schema as _diarization_job_to_schema,
+    _result_to_schema as _diarization_result_to_schema,
 )
 from app.modules.transcription.schemas import (
     AudioRecordingDetailResponse,
@@ -155,6 +161,8 @@ def _recording_to_summary(
 ) -> AudioRecordingResponse:
     latest_job = rec.jobs[0] if rec.jobs else None
     latest_res = rec.results[0] if rec.results else None
+    latest_diar_job = rec.diarization_jobs[0] if rec.diarization_jobs else None
+    latest_diar_res = rec.diarization_results[0] if rec.diarization_results else None
     return AudioRecordingResponse(
         id=rec.id,
         company_id=rec.company_id,
@@ -194,6 +202,16 @@ def _recording_to_summary(
         if latest_res
         else None,
         segment_count=latest_res.segment_count if latest_res else None,
+        diarization_status=latest_diar_job.status if latest_diar_job else "NOT_STARTED",
+        detected_speaker_count=latest_diar_res.detected_speaker_count
+        if latest_diar_res
+        else None,
+        possible_additional_speaker=latest_diar_res.possible_additional_speaker
+        if latest_diar_res
+        else False,
+        latest_diarization_job=_diarization_job_to_schema(latest_diar_job)
+        if latest_diar_job
+        else None,
     )
 
 
@@ -673,6 +691,13 @@ def get_transcription_overview_for_admin(
         .order_by(TranscriptionResult.detected_language)
     ).all()
 
+    diar_rows = db.execute(
+        select(SpeakerDiarizationJob.status, func.count(SpeakerDiarizationJob.id))
+        .where(SpeakerDiarizationJob.company_id == cid)
+        .group_by(SpeakerDiarizationJob.status)
+    ).all()
+    diar_counts = {st: int(cnt) for st, cnt in diar_rows}
+
     return TranscriptionOverviewResponse(
         ai_transcription_enabled=settings.ai_transcription_enabled,
         whisper_model=settings.whisper_model,
@@ -686,6 +711,10 @@ def get_transcription_overview_for_admin(
         failed_jobs=counts.get("FAILED", 0),
         total_processed_audio_seconds=round(float(processed_sec), 2),
         languages_detected=[str(l) for l in langs if l],
+        diarization_enabled=settings.diarization_enabled,
+        diarization_model=settings.diarization_model,
+        diarization_completed_count=diar_counts.get("COMPLETED", 0),
+        diarization_active_jobs=diar_counts.get("QUEUED", 0) + diar_counts.get("PROCESSING", 0),
     )
 
 
@@ -744,6 +773,8 @@ def list_audio_recordings_for_admin(
             stmt.options(
                 selectinload(AudioRecording.jobs),
                 selectinload(AudioRecording.results),
+                selectinload(AudioRecording.diarization_jobs),
+                selectinload(AudioRecording.diarization_results),
             )
             .order_by(AudioRecording.created_at.desc())
             .offset((page - 1) * page_size)
@@ -790,6 +821,16 @@ def get_recording_detail_for_admin(
         .options(
             selectinload(AudioRecording.jobs),
             selectinload(AudioRecording.results).selectinload(TranscriptionResult.segments),
+            selectinload(AudioRecording.diarization_jobs),
+            selectinload(AudioRecording.diarization_results).selectinload(
+                SpeakerDiarizationResult.speakers
+            ),
+            selectinload(AudioRecording.diarization_results).selectinload(
+                SpeakerDiarizationResult.intervals
+            ),
+            selectinload(AudioRecording.diarization_results).selectinload(
+                SpeakerDiarizationResult.attributed_segments
+            ),
         )
         .where(
             AudioRecording.id == recording_id,
@@ -814,10 +855,18 @@ def get_recording_detail_for_admin(
         rec, user_names=user_names, customer_names=customer_names
     )
     latest_res = rec.results[0] if rec.results else None
+    latest_diar = rec.diarization_results[0] if rec.diarization_results else None
     return AudioRecordingDetailResponse(
         **summary.model_dump(),
         jobs=[_job_to_schema(j) for j in rec.jobs],
         latest_result=_result_to_schema(latest_res) if latest_res else None,
+        diarization_jobs=[_diarization_job_to_schema(j) for j in rec.diarization_jobs],
+        latest_diarization_result=_diarization_result_to_schema(
+            latest_diar,
+            latest_transcription_result_id=latest_res.id if latest_res else None,
+        )
+        if latest_diar
+        else None,
     )
 
 
@@ -947,6 +996,8 @@ def delete_manual_recording_for_admin(
         .options(
             selectinload(AudioRecording.jobs),
             selectinload(AudioRecording.results),
+            selectinload(AudioRecording.diarization_jobs),
+            selectinload(AudioRecording.diarization_results),
         )
         .where(
             AudioRecording.id == recording_id,
@@ -964,11 +1015,13 @@ def delete_manual_recording_for_admin(
             detail="Linked business call recordings must be deleted via Calling governance endpoints.",
         )
 
-    has_processing = any(j.status == "PROCESSING" for j in rec.jobs)
+    has_processing = any(j.status == "PROCESSING" for j in rec.jobs) or any(
+        dj.status == "PROCESSING" for dj in rec.diarization_jobs
+    )
     if has_processing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Wait until active transcription job finishes before deleting this recording.",
+            detail="Wait until active transcription or speaker diarization finishes before deleting this recording.",
         )
 
     storage = get_storage_backend(settings)
@@ -984,14 +1037,21 @@ def delete_manual_recording_for_admin(
     rec.deleted_by_user_id = admin_user.id
     rec.deletion_reason = reason.strip()[:255]
 
-    # Remove derived transcripts and queued jobs per retention/privacy rule
+    # Remove derived transcripts, diarization outputs and queued jobs per retention/privacy rule
     for res in list(rec.results):
         db.delete(res)
+    for dres in list(rec.diarization_results):
+        db.delete(dres)
     for job in list(rec.jobs):
         if job.status == "QUEUED":
             job.status = "FAILED"
             job.error_message = "Recording deleted prior to processing."
             job.completed_at = utc_now()
+    for djob in list(rec.diarization_jobs):
+        if djob.status == "QUEUED":
+            djob.status = "FAILED"
+            djob.error_message = "Recording deleted prior to speaker analysis."
+            djob.completed_at = utc_now()
 
     record_audit_log(
         db,

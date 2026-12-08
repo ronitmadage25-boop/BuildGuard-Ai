@@ -116,10 +116,14 @@ class FasterWhisperEngine:
             if not requested_language or requested_language.strip().lower() == "auto"
             else requested_language.strip().lower()
         )
+        prompt_arg = (settings.whisper_initial_prompt or "").strip() or None
         raw_segments, info = model.transcribe(
             str(wav_path),
             task="transcribe",
             language=lang_arg,
+            beam_size=max(1, settings.whisper_beam_size),
+            condition_on_previous_text=settings.whisper_condition_on_previous_text,
+            initial_prompt=prompt_arg,
             vad_filter=settings.whisper_vad_filter,
             word_timestamps=settings.whisper_word_timestamps,
         )

@@ -859,11 +859,17 @@ export interface AudioRecordingItem {
   language_probability: number | null
   processing_duration_seconds: number | null
   segment_count: number | null
+  diarization_status: DiarizationStatus
+  detected_speaker_count: number | null
+  possible_additional_speaker: boolean
+  latest_diarization_job: SpeakerDiarizationJobItem | null
 }
 
 export interface AudioRecordingDetailItem extends AudioRecordingItem {
   jobs: TranscriptionJobItem[]
   latest_result: TranscriptionResultItem | null
+  diarization_jobs: SpeakerDiarizationJobItem[]
+  latest_diarization_result: SpeakerDiarizationResultItem | null
 }
 
 export interface TranscriptionOverviewResponse {
@@ -879,4 +885,148 @@ export interface TranscriptionOverviewResponse {
   failed_jobs: number
   total_processed_audio_seconds: number
   languages_detected: string[]
+  diarization_enabled: boolean
+  diarization_model: string
+  diarization_completed_count: number
+  diarization_active_jobs: number
+}
+
+// Phase 6.2: Local AI Speaker Diarization & Speaker-Attributed Transcripts
+export type DiarizationStatus =
+  | 'NOT_STARTED'
+  | 'QUEUED'
+  | 'PROCESSING'
+  | 'COMPLETED'
+  | 'FAILED'
+export type SpeakerRole =
+  | 'SALESPERSON'
+  | 'CUSTOMER'
+  | 'ADDITIONAL_PARTICIPANT'
+  | 'UNKNOWN'
+export type SpeakerAttributionStatus = 'ASSIGNED' | 'UNCERTAIN'
+export type SpeakerTimelineKind = 'REGULAR' | 'EXCLUSIVE'
+
+export interface DiarizationStartPayload {
+  auto_speaker_count?: boolean
+  expected_speakers?: number | null
+  min_speakers?: number | null
+  max_speakers?: number | null
+}
+
+export interface SpeakerAttributionUpdatePayload {
+  assigned_role: SpeakerRole
+  display_name?: string | null
+  attribution_note?: string | null
+}
+
+export interface SpeakerDiarizationJobItem {
+  id: string
+  company_id: string
+  audio_recording_id: string
+  transcription_result_id: string | null
+  requested_by_user_id: string | null
+  status: TranscriptionJobStatus
+  attempt_number: number
+  max_attempts: number
+  worker_id: string | null
+  model_name: string
+  device: string
+  auto_speaker_count: boolean
+  expected_speakers: number | null
+  min_speakers: number | null
+  max_speakers: number | null
+  error_message: string | null
+  queued_at: string
+  started_at: string | null
+  heartbeat_at: string | null
+  completed_at: string | null
+  processing_duration_seconds: number | null
+  created_at: string
+  updated_at: string
+}
+
+export interface DetectedSpeakerItem {
+  id: string
+  diarization_result_id: string
+  audio_recording_id: string
+  speaker_label: string
+  display_name: string | null
+  assigned_role: SpeakerRole
+  role_confirmed_by_user_id: string | null
+  role_confirmed_at: string | null
+  attribution_note: string | null
+  total_speaking_seconds: number
+  exclusive_speaking_seconds: number
+  turn_count: number
+  speaking_percentage: number
+  is_additional_speaker: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface SpeakerIntervalItem {
+  id: string
+  diarization_result_id: string
+  detected_speaker_id: string | null
+  speaker_label: string
+  timeline_kind: SpeakerTimelineKind
+  sequence_index: number
+  start_seconds: number
+  end_seconds: number
+  duration_seconds: number
+  is_overlapping: boolean
+  overlapping_speakers: string[]
+}
+
+export interface SpeakerAttributedSegmentItem {
+  id: string
+  diarization_result_id: string
+  transcription_result_id: string | null
+  source_transcription_segment_id: string | null
+  detected_speaker_id: string | null
+  sequence_index: number
+  speaker_label: string
+  display_name: string | null
+  assigned_role: SpeakerRole | null
+  attribution_status: SpeakerAttributionStatus
+  attribution_confidence: number | null
+  overlap_detected: boolean
+  split_from_word_timestamps: boolean
+  start_seconds: number
+  end_seconds: number
+  text: string
+}
+
+export interface SpeakerDiarizationResultItem {
+  id: string
+  company_id: string
+  audio_recording_id: string
+  diarization_job_id: string
+  transcription_result_id: string | null
+  is_stale_against_transcript: boolean
+  model_name: string
+  model_attribution: string
+  processing_duration_seconds: number
+  audio_duration_seconds: number
+  detected_speaker_count: number
+  expected_speaker_count: number | null
+  possible_additional_speaker: boolean
+  overlap_segment_count: number
+  total_overlap_seconds: number
+  total_speech_seconds: number
+  overlap_counting_note: string
+  summary_metadata_json: Record<string, unknown> | null
+  created_at: string
+  updated_at: string
+  speakers: DetectedSpeakerItem[]
+  intervals: SpeakerIntervalItem[]
+  attributed_segments: SpeakerAttributedSegmentItem[]
+}
+
+export interface RecordingDiarizationWorkspaceResponse {
+  audio_recording_id: string
+  diarization_enabled: boolean
+  status: DiarizationStatus
+  latest_job: SpeakerDiarizationJobItem | null
+  latest_result: SpeakerDiarizationResultItem | null
 }

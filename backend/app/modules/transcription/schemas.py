@@ -8,6 +8,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.modules.transcription.diarization_schemas import (
+    SpeakerDiarizationJobResponse,
+    SpeakerDiarizationResultResponse,
+)
+
 
 class TranscriptionSegmentResponse(BaseModel):
     id: uuid.UUID
@@ -100,10 +105,17 @@ class AudioRecordingResponse(BaseModel):
     processing_duration_seconds: float | None = None
     segment_count: int | None = None
 
+    diarization_status: str = "NOT_STARTED"
+    detected_speaker_count: int | None = None
+    possible_additional_speaker: bool = False
+    latest_diarization_job: SpeakerDiarizationJobResponse | None = None
+
 
 class AudioRecordingDetailResponse(AudioRecordingResponse):
     jobs: list[TranscriptionJobResponse] = Field(default_factory=list)
     latest_result: TranscriptionResultResponse | None = None
+    diarization_jobs: list[SpeakerDiarizationJobResponse] = Field(default_factory=list)
+    latest_diarization_result: SpeakerDiarizationResultResponse | None = None
 
 
 class PaginatedAudioRecordingsResponse(BaseModel):
@@ -126,6 +138,10 @@ class TranscriptionOverviewResponse(BaseModel):
     failed_jobs: int
     total_processed_audio_seconds: float
     languages_detected: list[str] = Field(default_factory=list)
+    diarization_enabled: bool = True
+    diarization_model: str = "pyannote/speaker-diarization-community-1"
+    diarization_completed_count: int = 0
+    diarization_active_jobs: int = 0
 
 
 class TranscriptionStartRequest(BaseModel):

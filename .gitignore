@@ -15,6 +15,7 @@ __pycache__/
 *.egg-info/
 .Python
 .venv/
+.venv_diarization/
 venv/
 env/
 .pytest_cache/
@@ -24,7 +25,12 @@ env/
 htmlcov/
 backend/storage/
 models_cache/
+diarization_models/
 *.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
 
 # Node.js / Vite / React (admin_web)
 node_modules/
