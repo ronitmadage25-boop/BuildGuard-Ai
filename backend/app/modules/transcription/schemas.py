@@ -8,6 +8,10 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.modules.transcription.analysis_schemas import (
+    ConversationAnalysisJobResponse,
+    ConversationAnalysisResultResponse,
+)
 from app.modules.transcription.diarization_schemas import (
     SpeakerDiarizationJobResponse,
     SpeakerDiarizationResultResponse,
@@ -110,12 +114,20 @@ class AudioRecordingResponse(BaseModel):
     possible_additional_speaker: bool = False
     latest_diarization_job: SpeakerDiarizationJobResponse | None = None
 
+    analysis_status: str = "NOT_STARTED"
+    analysis_priority: str | None = None
+    analysis_findings_count: int | None = None
+    analysis_is_stale: bool = False
+    latest_analysis_job: ConversationAnalysisJobResponse | None = None
+
 
 class AudioRecordingDetailResponse(AudioRecordingResponse):
     jobs: list[TranscriptionJobResponse] = Field(default_factory=list)
     latest_result: TranscriptionResultResponse | None = None
     diarization_jobs: list[SpeakerDiarizationJobResponse] = Field(default_factory=list)
     latest_diarization_result: SpeakerDiarizationResultResponse | None = None
+    analysis_jobs: list[ConversationAnalysisJobResponse] = Field(default_factory=list)
+    latest_analysis_result: ConversationAnalysisResultResponse | None = None
 
 
 class PaginatedAudioRecordingsResponse(BaseModel):
@@ -142,6 +154,11 @@ class TranscriptionOverviewResponse(BaseModel):
     diarization_model: str = "pyannote/speaker-diarization-community-1"
     diarization_completed_count: int = 0
     diarization_active_jobs: int = 0
+    ai_analysis_enabled: bool = True
+    analysis_model: str = "qwen3:4b"
+    analysis_completed_count: int = 0
+    analysis_high_priority_count: int = 0
+    analysis_active_jobs: int = 0
 
 
 class TranscriptionStartRequest(BaseModel):

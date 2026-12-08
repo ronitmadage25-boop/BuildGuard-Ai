@@ -581,12 +581,12 @@ export function OverviewPage() {
               <div>
                 <div className="flex items-center gap-2">
                   <h4 className="text-sm font-bold text-[#0F172A]">
-                    AI Transcription &amp; Speaker Studio
+                    AI Transcription, Speaker &amp; Risk Studio
                   </h4>
-                  <Badge tone="primary">Phase 6.2</Badge>
+                  <Badge tone="primary">Phase 6.3</Badge>
                 </div>
                 <p className="mt-0.5 text-xs text-[#64748B]">
-                  Local Faster-Whisper &amp; Pyannote speaker diarization active; price &amp; fraud alerts upcoming.
+                  Local Faster-Whisper, Pyannote speaker diarization &amp; Qwen3 conversation risk review active; DB pricing comparison upcoming in Phase 6.4.
                 </p>
               </div>
             </div>

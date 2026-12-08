@@ -17,11 +17,16 @@ import type {
   CallRecordingSummaryItem,
   CallStatus,
   ConstructionMediaItem,
+  ConversationAnalysisFindingItem,
+  ConversationAnalysisJobItem,
   DetectedSpeakerItem,
   DiarizationStartPayload,
+  FindingReviewUpdatePayload,
   NetworkType,
   OfficeNetworkItem,
   OfficeNetworkListResponse,
+  OllamaHealthResponse,
+  RecordingAnalysisWorkspaceResponse,
   RecordingDiarizationWorkspaceResponse,
   RecordingStatus,
   SpeakerAttributionUpdatePayload,
@@ -65,6 +70,8 @@ import type {
   ReadinessResponse,
   SalespersonStatsSummary,
   TokenResponse,
+  TranscriptCorrectionCreatePayload,
+  TranscriptCorrectionItem,
   TranscriptExportFormat,
   TranscriptionJobItem,
   TranscriptionOverviewResponse,
@@ -1508,6 +1515,80 @@ export const transcriptionApi = {
     return downloadAuthorizedFile(
       `/api/v1/ai/transcription/recordings/${recordingId}/diarization/export?format=${format}`,
       fallbackFilename || `speaker_transcript_${recordingId}.${format}`,
+    )
+  },
+
+  // Phase 6.3: Local Qwen3 Contextual Conversation Analysis & Human Review
+  getAnalysisHealth(): Promise<OllamaHealthResponse> {
+    return apiRequest<OllamaHealthResponse>(
+      '/api/v1/ai/transcription/analysis/health',
+      { method: 'GET' },
+    )
+  },
+
+  getAnalysisWorkspace(
+    recordingId: string,
+  ): Promise<RecordingAnalysisWorkspaceResponse> {
+    return apiRequest<RecordingAnalysisWorkspaceResponse>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/analysis`,
+      { method: 'GET' },
+    )
+  },
+
+  startAnalysisJob(recordingId: string): Promise<ConversationAnalysisJobItem> {
+    return apiRequest<ConversationAnalysisJobItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/analysis/jobs`,
+      { method: 'POST' },
+    )
+  },
+
+  getAnalysisJobStatus(jobId: string): Promise<ConversationAnalysisJobItem> {
+    return apiRequest<ConversationAnalysisJobItem>(
+      `/api/v1/ai/transcription/analysis-jobs/${jobId}`,
+      { method: 'GET' },
+    )
+  },
+
+  retryAnalysisJob(jobId: string): Promise<ConversationAnalysisJobItem> {
+    return apiRequest<ConversationAnalysisJobItem>(
+      `/api/v1/ai/transcription/analysis-jobs/${jobId}/retry`,
+      { method: 'POST' },
+    )
+  },
+
+  reviewAnalysisFinding(
+    recordingId: string,
+    findingId: string,
+    payload: FindingReviewUpdatePayload,
+  ): Promise<ConversationAnalysisFindingItem> {
+    return apiRequest<ConversationAnalysisFindingItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/analysis/findings/${findingId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    )
+  },
+
+  listTranscriptCorrections(
+    recordingId: string,
+  ): Promise<TranscriptCorrectionItem[]> {
+    return apiRequest<TranscriptCorrectionItem[]>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/transcript/corrections`,
+      { method: 'GET' },
+    )
+  },
+
+  createTranscriptCorrection(
+    recordingId: string,
+    payload: TranscriptCorrectionCreatePayload,
+  ): Promise<TranscriptCorrectionItem> {
+    return apiRequest<TranscriptCorrectionItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/transcript/corrections`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
     )
   },
 }

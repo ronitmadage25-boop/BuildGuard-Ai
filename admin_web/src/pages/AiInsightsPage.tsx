@@ -31,6 +31,7 @@ import {
   transcriptionApi,
 } from '../lib/api'
 import {
+  ANALYSIS_PRIORITY_META,
   TRANSCRIPTION_JOB_STATUS_META,
   formatBytes,
   formatDateTime,
@@ -184,12 +185,15 @@ export function AiInsightsPage() {
     (overview?.queued_jobs ?? 0) > 0 ||
     (overview?.processing_jobs ?? 0) > 0 ||
     (overview?.diarization_active_jobs ?? 0) > 0 ||
+    (overview?.analysis_active_jobs ?? 0) > 0 ||
     recordings.some(
       (r) =>
         r.latest_job?.status === 'QUEUED' ||
         r.latest_job?.status === 'PROCESSING' ||
         r.diarization_status === 'QUEUED' ||
-        r.diarization_status === 'PROCESSING',
+        r.diarization_status === 'PROCESSING' ||
+        r.analysis_status === 'QUEUED' ||
+        r.analysis_status === 'PROCESSING',
     )
 
   // Refresh studio automatically while background worker processes active jobs
@@ -346,22 +350,27 @@ export function AiInsightsPage() {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold text-[#0F172A]">
-              AI Insights — Transcription &amp; Speaker Studio
+              AI Insights — Conversation Intelligence Studio
             </h1>
-            <Badge tone="primary">Phase 6.2 · Faster-Whisper + Pyannote Community-1</Badge>
+            <Badge tone="primary">Phase 6.3 · Whisper + Pyannote + Qwen3</Badge>
           </div>
           <p className="mt-1 text-sm text-[#64748B]">
-            Private local speech-to-text and multi-speaker diarization for Hindi, Marathi, and English recordings.
+            Private local speech-to-text, multi-speaker diarization, and evidence-grounded contextual risk analysis across Hindi, Marathi, Hinglish, and English calls.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           {overview && (
-            <Badge tone={overview.ai_transcription_enabled ? 'navy' : 'error'}>
-              <Cpu className="h-3 w-3" />
-              {overview.whisper_model} · {overview.whisper_device} ·{' '}
-              {overview.whisper_compute_type}
-            </Badge>
+            <>
+              <Badge tone={overview.ai_transcription_enabled ? 'navy' : 'error'}>
+                <Cpu className="h-3 w-3" />
+                {overview.whisper_model} · {overview.whisper_device}
+              </Badge>
+              <Badge tone={overview.ai_analysis_enabled ? 'primary' : 'neutral'}>
+                <ShieldAlert className="h-3 w-3" />
+                {overview.analysis_model} (Ollama)
+              </Badge>
+            </>
           )}
           <Button
             type="button"
@@ -386,13 +395,13 @@ export function AiInsightsPage() {
 
       {/* Section A: Real DB-Backed Overview Metrics */}
       {loading && !overview ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
-          {Array.from({ length: 6 }).map((_, idx) => (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-7">
+          {Array.from({ length: 7 }).map((_, idx) => (
             <Skeleton key={idx} className="h-24 w-full" />
           ))}
         </div>
       ) : (
-        <StaggerSection className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+        <StaggerSection className="grid gap-4 sm:grid-cols-2 lg:grid-cols-7">
           <StaggerCard>
             <Card className="p-4">
               <div className="flex items-center justify-between">
@@ -471,6 +480,23 @@ export function AiInsightsPage() {
                 {(overview?.diarization_active_jobs ?? 0) > 0
                   ? `${overview?.diarization_active_jobs} active · ${formatDuration(overview?.total_processed_audio_seconds ?? 0)} transcribed`
                   : `${formatDuration(overview?.total_processed_audio_seconds ?? 0)} audio · ${(overview?.languages_detected.length ? overview.languages_detected.map((l) => l.toUpperCase()).join(', ') : 'Auto')}`}
+              </p>
+            </Card>
+          </StaggerCard>
+
+          <StaggerCard>
+            <Card className="p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-[#64748B]">AI Risk Review</span>
+                <ShieldAlert className="h-4 w-4 text-[#EF4444]" />
+              </div>
+              <p className="mt-2 text-2xl font-bold text-[#0F172A] tabular-nums">
+                {overview?.analysis_completed_count ?? 0}
+              </p>
+              <p className="mt-1 truncate text-[11px] text-[#64748B]">
+                {(overview?.analysis_active_jobs ?? 0) > 0
+                  ? `${overview?.analysis_active_jobs} queued/active`
+                  : `${overview?.analysis_high_priority_count ?? 0} high priority`}
               </p>
             </Card>
           </StaggerCard>
@@ -784,6 +810,7 @@ export function AiInsightsPage() {
                     <th className="px-4 py-3">Audio</th>
                     <th className="px-4 py-3">Language &amp; Segments</th>
                     <th className="px-4 py-3">Speakers</th>
+                    <th className="px-4 py-3">AI Risk</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3">Uploaded</th>
                     <th className="px-5 py-3 text-right">Actions</th>
@@ -876,6 +903,34 @@ export function AiInsightsPage() {
                           )}
                         </td>
 
+                        <td className="px-4 py-3.5 text-xs">
+                          {rec.analysis_status === 'COMPLETED' && rec.analysis_priority ? (
+                            <div className="space-y-1">
+                              <Badge
+                                tone={ANALYSIS_PRIORITY_META[rec.analysis_priority].tone}
+                              >
+                                {ANALYSIS_PRIORITY_META[rec.analysis_priority].label}
+                              </Badge>
+                              <p className="text-[11px] text-[#64748B]">
+                                {rec.analysis_findings_count ?? 0} finding
+                                {(rec.analysis_findings_count ?? 0) === 1 ? '' : 's'}
+                                {rec.analysis_is_stale ? ' · Stale' : ''}
+                              </p>
+                            </div>
+                          ) : rec.analysis_status === 'QUEUED' ||
+                            rec.analysis_status === 'PROCESSING' ? (
+                            <Badge tone="primary">
+                              {rec.analysis_status === 'QUEUED'
+                                ? 'AI Queued'
+                                : 'Analyzing Risk'}
+                            </Badge>
+                          ) : rec.analysis_status === 'FAILED' ? (
+                            <Badge tone="error">Analysis Failed</Badge>
+                          ) : (
+                            <span className="text-[#94A3B8]">Not reviewed</span>
+                          )}
+                        </td>
+
                         <td className="px-4 py-3.5">
                           <Badge tone={badge.tone}>{badge.label}</Badge>
                           {rec.latest_job?.status === 'FAILED' &&
@@ -926,7 +981,11 @@ export function AiInsightsPage() {
                                 size="sm"
                                 variant="ghost"
                                 aria-label={`Delete ${rec.title}`}
-                                disabled={rec.latest_job?.status === 'PROCESSING'}
+                                disabled={
+                                  rec.latest_job?.status === 'PROCESSING' ||
+                                  rec.latest_analysis_job?.status === 'PROCESSING' ||
+                                  rec.diarization_status === 'PROCESSING'
+                                }
                                 onClick={() => setDeleteTarget(rec)}
                               >
                                 <Trash2 className="h-3.5 w-3.5 text-[#EF4444]" />
@@ -987,16 +1046,16 @@ export function AiInsightsPage() {
           </p>
         </Card>
 
-        <Card className="border-dashed bg-slate-50/70 p-5">
+        <Card className="border-blue-200/80 bg-blue-50/40 p-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
-              <ShieldAlert className="h-4 w-4 text-[#F59E0B]" />
-              <span>AI Price Mismatch &amp; Fraud Analytics</span>
+              <ShieldAlert className="h-4 w-4 text-[#2563EB]" />
+              <span>Local Qwen3 Risk Analysis Active</span>
             </div>
-            <Badge tone="neutral">Upcoming · Phase 6.3–6.5</Badge>
+            <Badge tone="primary">Active · Phase 6.3</Badge>
           </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-[#64748B]">
-            Automated detection of cash/side-deal requests and approved unit ledger price variance alerts with human-reviewed playback will launch in subsequent Phase 6 releases.
+          <p className="mt-1.5 text-xs leading-relaxed text-[#475569]">
+            Local Ollama `qwen3:4b` reviews Hindi, Marathi, Hinglish, and English transcripts with evidence grounding and administrator review workflow. Official unit price verification arrives next in Phase 6.4.
           </p>
         </Card>
       </div>

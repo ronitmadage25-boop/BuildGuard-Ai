@@ -5,6 +5,7 @@ import {
   Clock,
   Copy,
   Download,
+  Edit3,
   FileAudio,
   FileText,
   Languages,
@@ -15,18 +16,22 @@ import {
   RotateCw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Users,
   Volume2,
   X,
 } from 'lucide-react'
 
+import { ConversationAnalysisPanel } from './ConversationAnalysisPanel'
 import { SpeakerTimelinePanel } from './SpeakerTimelinePanel'
 import { Button } from './ui/Button'
 import { AlertBanner } from './ui/Feedback'
 import { Badge, Skeleton } from './ui/Primitives'
 import { ApiError, transcriptionApi } from '../lib/api'
 import {
+  ANALYSIS_CATEGORY_META,
+  ANALYSIS_PRIORITY_META,
   SPEAKER_ROLE_META,
   TRANSCRIPTION_JOB_STATUS_META,
   formatBytes,
@@ -36,7 +41,11 @@ import {
   getSpeakerColorStyle,
 } from '../lib/format'
 import type {
+  AnalysisQualityWarning,
   AudioRecordingDetailItem,
+  ConversationAnalysisFindingItem,
+  RecordingAnalysisWorkspaceResponse,
+  TranscriptCorrectionItem,
   TranscriptExportFormat,
 } from '../types/api'
 
@@ -86,20 +95,43 @@ function TranscriptionDetailWorkspace({
   const [mediaDuration, setMediaDuration] = useState(0)
   const [playbackRate, setPlaybackRate] = useState(1)
 
-  const [viewMode, setViewMode] = useState<'speaker' | 'segments' | 'paragraph'>(
-    'speaker',
-  )
+  const [viewMode, setViewMode] = useState<
+    'speaker' | 'segments' | 'paragraph' | 'analysis'
+  >('speaker')
   const [speakerFilter, setSpeakerFilter] = useState<string>('ALL')
   const [segmentQuery, setSegmentQuery] = useState('')
   const [copied, setCopied] = useState(false)
 
-  // Phase 6.1 & 6.2 actions
+  // Phase 6.1, 6.2 & 6.3 actions
   const [actionLoading, setActionLoading] = useState(false)
   const [diarizationActionLoading, setDiarizationActionLoading] = useState(false)
   const [autoSpeakerCount, setAutoSpeakerCount] = useState(true)
   const [expectedSpeakersInput, setExpectedSpeakersInput] = useState('')
   const [exportingFormat, setExportingFormat] =
     useState<TranscriptExportFormat | null>(null)
+
+  // Phase 6.3 contextual analysis & inline admin transcript corrections
+  const [analysisWorkspace, setAnalysisWorkspace] =
+    useState<RecordingAnalysisWorkspaceResponse | null>(null)
+  const [analysisActionLoading, setAnalysisActionLoading] = useState(false)
+  const [editingCorrectionIdx, setEditingCorrectionIdx] = useState<number | null>(
+    null,
+  )
+  const [correctionSourceSegId, setCorrectionSourceSegId] = useState<
+    string | null
+  >(null)
+  const [correctionDraftText, setCorrectionDraftText] = useState('')
+  const [correctionDraftReason, setCorrectionDraftReason] = useState('')
+  const [correctionSaving, setCorrectionSaving] = useState(false)
+
+  const loadAnalysisWorkspace = useCallback(async (id: string) => {
+    try {
+      const ws = await transcriptionApi.getAnalysisWorkspace(id)
+      setAnalysisWorkspace(ws)
+    } catch {
+      // Non-blocking background refresh
+    }
+  }, [])
 
   const loadDetail = useCallback(async (id: string, silent = false) => {
     if (!silent) {
@@ -129,9 +161,13 @@ function TranscriptionDetailWorkspace({
 
     async function bootstrap() {
       try {
-        const rec = await transcriptionApi.getRecording(recordingId)
+        const [rec, ws] = await Promise.all([
+          transcriptionApi.getRecording(recordingId),
+          transcriptionApi.getAnalysisWorkspace(recordingId).catch(() => null),
+        ])
         if (cancelled) return
         setDetail(rec)
+        if (ws) setAnalysisWorkspace(ws)
         setError(null)
         setLoading(false)
         if (!rec.latest_diarization_result) {
@@ -199,27 +235,40 @@ function TranscriptionDetailWorkspace({
 
   const activeTxStatus = detail?.latest_job?.status
   const activeDiarStatus = detail?.latest_diarization_job?.status
+  const activeAnalysisStatus =
+    analysisWorkspace?.status ?? detail?.latest_analysis_job?.status
 
-  // Live poll active transcription OR diarization jobs every 2.5 seconds
+  // Live poll active transcription, diarization, OR Qwen3 analysis jobs every 2.5 seconds
   useEffect(() => {
     const txActive =
       activeTxStatus === 'QUEUED' || activeTxStatus === 'PROCESSING'
     const diarActive =
       activeDiarStatus === 'QUEUED' || activeDiarStatus === 'PROCESSING'
-    if (!txActive && !diarActive) return
+    const analysisActive =
+      activeAnalysisStatus === 'QUEUED' || activeAnalysisStatus === 'PROCESSING'
+    if (!txActive && !diarActive && !analysisActive) return
 
     const timer = window.setInterval(async () => {
       try {
-        const refreshed = await transcriptionApi.getRecording(recordingId)
+        const [refreshed, ws] = await Promise.all([
+          transcriptionApi.getRecording(recordingId),
+          transcriptionApi.getAnalysisWorkspace(recordingId).catch(() => null),
+        ])
         setDetail(refreshed)
+        if (ws) setAnalysisWorkspace(ws)
         const nextTx = refreshed.latest_job?.status
         const nextDiar = refreshed.latest_diarization_job?.status
+        const nextAnalysis = ws?.status ?? refreshed.latest_analysis_job?.status
         if (
           (txActive && (nextTx === 'COMPLETED' || nextTx === 'FAILED')) ||
-          (diarActive && (nextDiar === 'COMPLETED' || nextDiar === 'FAILED'))
+          (diarActive && (nextDiar === 'COMPLETED' || nextDiar === 'FAILED')) ||
+          (analysisActive &&
+            (nextAnalysis === 'COMPLETED' || nextAnalysis === 'FAILED'))
         ) {
-          if (refreshed.latest_diarization_result) {
+          if (refreshed.latest_diarization_result && diarActive) {
             setViewMode('speaker')
+          } else if (analysisActive && nextAnalysis === 'COMPLETED') {
+            setViewMode('analysis')
           }
           onUpdated?.()
         }
@@ -229,7 +278,7 @@ function TranscriptionDetailWorkspace({
     }, 2500)
 
     return () => window.clearInterval(timer)
-  }, [recordingId, activeTxStatus, activeDiarStatus, onUpdated])
+  }, [recordingId, activeTxStatus, activeDiarStatus, activeAnalysisStatus, onUpdated])
 
   useEffect(() => {
     if (audioRef.current) {
@@ -372,6 +421,94 @@ function TranscriptionDetailWorkspace({
     }
   }
 
+  async function handleStartConversationAnalysis() {
+    if (!detail) return
+    setAnalysisActionLoading(true)
+    setError(null)
+    try {
+      await transcriptionApi.startAnalysisJob(detail.id)
+      await Promise.all([
+        loadDetail(detail.id, true),
+        loadAnalysisWorkspace(detail.id),
+      ])
+      onUpdated?.()
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not queue Qwen3 conversation analysis.',
+      )
+    } finally {
+      setAnalysisActionLoading(false)
+    }
+  }
+
+  async function handleRetryAnalysisJob() {
+    const jobId =
+      analysisWorkspace?.latest_job?.id ?? detail?.latest_analysis_job?.id
+    if (!detail || !jobId) return
+    setAnalysisActionLoading(true)
+    setError(null)
+    try {
+      await transcriptionApi.retryAnalysisJob(jobId)
+      await Promise.all([
+        loadDetail(detail.id, true),
+        loadAnalysisWorkspace(detail.id),
+      ])
+      onUpdated?.()
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not retry conversation analysis job.',
+      )
+    } finally {
+      setAnalysisActionLoading(false)
+    }
+  }
+
+  function openCorrectionEditor(
+    segmentIndex: number,
+    currentText: string,
+    sourceSegmentId: string | null,
+  ) {
+    setEditingCorrectionIdx(segmentIndex)
+    setCorrectionSourceSegId(sourceSegmentId)
+    setCorrectionDraftText(currentText)
+    setCorrectionDraftReason('')
+  }
+
+  async function handleSaveCorrection(e: React.FormEvent) {
+    e.preventDefault()
+    if (!detail || editingCorrectionIdx === null || !correctionDraftText.trim()) {
+      return
+    }
+    setCorrectionSaving(true)
+    setError(null)
+    try {
+      await transcriptionApi.createTranscriptCorrection(detail.id, {
+        segment_index: editingCorrectionIdx,
+        source_transcription_segment_id: correctionSourceSegId,
+        corrected_text: correctionDraftText.trim(),
+        correction_reason: correctionDraftReason.trim() || undefined,
+      })
+      setEditingCorrectionIdx(null)
+      await Promise.all([
+        loadDetail(detail.id, true),
+        loadAnalysisWorkspace(detail.id),
+      ])
+      onUpdated?.()
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Failed saving verified transcript correction.',
+      )
+    } finally {
+      setCorrectionSaving(false)
+    }
+  }
+
   async function handleCopyTranscript() {
     const latestDiar = detail?.latest_diarization_result
     let textToCopy = detail?.latest_result?.full_text || ''
@@ -427,6 +564,8 @@ function TranscriptionDetailWorkspace({
 
   const latestResult = detail?.latest_result ?? null
   const latestDiarization = detail?.latest_diarization_result ?? null
+  const latestAnalysis =
+    analysisWorkspace?.latest_result ?? detail?.latest_analysis_result ?? null
 
   const rawSegments = useMemo(() => latestResult?.segments ?? [], [latestResult])
   const attributedSegments = useMemo(
@@ -437,6 +576,42 @@ function TranscriptionDetailWorkspace({
     () => (latestDiarization?.speakers ?? []).map((s) => s.speaker_label),
     [latestDiarization],
   )
+
+  const findingsBySegmentIndex = useMemo(() => {
+    const map = new Map<number, ConversationAnalysisFindingItem[]>()
+    if (!latestAnalysis) return map
+    for (const f of latestAnalysis.findings) {
+      for (const segIdx of f.evidence_segment_indices) {
+        const list = map.get(segIdx) ?? []
+        list.push(f)
+        map.set(segIdx, list)
+      }
+    }
+    return map
+  }, [latestAnalysis])
+
+  const qualityWarningsBySegmentIndex = useMemo(() => {
+    const map = new Map<number, AnalysisQualityWarning[]>()
+    if (!latestAnalysis) return map
+    for (const w of latestAnalysis.quality_warnings) {
+      if (w.segment_index !== null) {
+        const list = map.get(w.segment_index) ?? []
+        list.push(w)
+        map.set(w.segment_index, list)
+      }
+    }
+    return map
+  }, [latestAnalysis])
+
+  const activeCorrectionsBySegIndex = useMemo(() => {
+    const map = new Map<number, TranscriptCorrectionItem>()
+    for (const c of analysisWorkspace?.corrections ?? []) {
+      if (c.is_active && !map.has(c.segment_index)) {
+        map.set(c.segment_index, c)
+      }
+    }
+    return map
+  }, [analysisWorkspace])
 
   const filteredRawSegments = useMemo(() => {
     const q = segmentQuery.trim().toLowerCase()
@@ -474,6 +649,12 @@ function TranscriptionDetailWorkspace({
     activeTxStatus === 'QUEUED' || activeTxStatus === 'PROCESSING'
   const isDiarRunning =
     activeDiarStatus === 'QUEUED' || activeDiarStatus === 'PROCESSING'
+  const isAnalysisRunning =
+    activeAnalysisStatus === 'QUEUED' || activeAnalysisStatus === 'PROCESSING'
+
+  const analysisPriorityMeta = latestAnalysis
+    ? ANALYSIS_PRIORITY_META[latestAnalysis.overall_priority]
+    : null
 
   return (
     <div
@@ -498,6 +679,11 @@ function TranscriptionDetailWorkspace({
               </span>
               {detail && <Badge tone={txJobMeta.tone}>{txJobMeta.label}</Badge>}
               {detail && <Badge tone={diarMeta.tone}>{diarMeta.label}</Badge>}
+              {analysisPriorityMeta && (
+                <Badge tone={analysisPriorityMeta.tone}>
+                  Risk: {analysisPriorityMeta.label}
+                </Badge>
+              )}
               {detail && (
                 <Badge tone="neutral">
                   {detail.source_type === 'MANUAL_UPLOAD'
@@ -957,22 +1143,123 @@ function TranscriptionDetailWorkspace({
                   )}
                 </div>
 
-                {/* Human Verification Notice + Phase 6.3 Upcoming Card */}
+                {/* Human Verification Notice + Phase 6.3 Contextual Analysis Controls */}
                 <AlertBanner tone="info" title="Human Verification Required">
                   Language certainty measures automatic language classification probability — not transcription word accuracy or voice identity. Always verify spoken figures and participant roles against audio playback.
                 </AlertBanner>
 
-                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-slate-50/70 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
-                      <ShieldAlert className="h-3.5 w-3.5 text-[#64748B]" />
-                      Suspicious Conversation &amp; Price Audit
-                    </span>
-                    <Badge tone="neutral">Upcoming · Phase 6.3</Badge>
+                <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <ShieldAlert className="h-4 w-4 text-[#2563EB]" />
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-[#0F172A]">
+                        Phase 6.3 · Contextual Risk Analysis
+                      </h3>
+                    </div>
+                    {analysisPriorityMeta ? (
+                      <Badge tone={analysisPriorityMeta.tone}>
+                        {analysisPriorityMeta.label}
+                      </Badge>
+                    ) : (
+                      <Badge
+                        tone={
+                          activeAnalysisStatus === 'FAILED'
+                            ? 'error'
+                            : isAnalysisRunning
+                              ? 'warning'
+                              : 'neutral'
+                        }
+                      >
+                        {activeAnalysisStatus || 'Not Run'}
+                      </Badge>
+                    )}
                   </div>
-                  <p className="mt-1 text-[11px] leading-relaxed text-[#64748B]">
-                    AI-assisted cash/side-deal detection and official pricing ledger cross-checks remain cleanly deferred to Phase 6.3+.
-                  </p>
+
+                  {/* Ollama Runtime Health Indicator */}
+                  {analysisWorkspace && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[11px]">
+                      <span className="font-medium text-[#475569]">
+                        Local Engine: {analysisWorkspace.ollama_status.model_name}
+                      </span>
+                      {analysisWorkspace.ollama_status.reachable &&
+                      analysisWorkspace.ollama_status.model_available ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          Ollama Ready
+                        </span>
+                      ) : (
+                        <span
+                          className="font-semibold text-rose-700"
+                          title={analysisWorkspace.ollama_status.error || 'Unavailable'}
+                        >
+                          Engine Unavailable
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {analysisWorkspace?.is_stale && (
+                    <AlertBanner tone="warning">
+                      {analysisWorkspace.stale_reason ||
+                        'Transcript or speaker updates occurred after last analysis.'}
+                    </AlertBanner>
+                  )}
+
+                  {activeAnalysisStatus === 'FAILED' && (
+                    <AlertBanner
+                      tone="error"
+                      action={
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          isLoading={analysisActionLoading}
+                          onClick={() => void handleRetryAnalysisJob()}
+                        >
+                          Retry Analysis
+                        </Button>
+                      }
+                    >
+                      {analysisWorkspace?.latest_job?.error_message ||
+                        'Analysis worker encountered an error.'}
+                    </AlertBanner>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!isAnalysisRunning &&
+                      detail.status === 'AVAILABLE' &&
+                      latestResult && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={latestAnalysis && !analysisWorkspace?.is_stale ? 'outline' : 'primary'}
+                          isLoading={analysisActionLoading}
+                          leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+                          onClick={() => void handleStartConversationAnalysis()}
+                        >
+                          {latestAnalysis
+                            ? 'Re-analyze Conversation'
+                            : 'Analyze Conversation'}
+                        </Button>
+                      )}
+
+                    {latestAnalysis && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setViewMode('analysis')}
+                      >
+                        View Risk Findings ({latestAnalysis.findings.length})
+                      </Button>
+                    )}
+                  </div>
+
+                  {!latestResult && detail.status === 'AVAILABLE' && (
+                    <p className="text-[11px] text-[#64748B]">
+                      Run Local Transcription first before starting contextual risk analysis.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -981,12 +1268,14 @@ function TranscriptionDetailWorkspace({
                 {/* Transcript Header & Export Toolbar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] p-4">
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
                       <FileText className="h-4 w-4 text-[#2563EB]" />
                       <span>
-                        {viewMode === 'speaker' && latestDiarization
-                          ? 'Speaker-Wise Transcript'
-                          : 'Transcript'}
+                        {viewMode === 'analysis'
+                          ? 'Contextual Risk & Evidence Studio'
+                          : viewMode === 'speaker' && latestDiarization
+                            ? 'Speaker-Wise Transcript'
+                            : 'Transcript'}
                       </span>
                     </div>
                     {latestResult?.detected_language && (
@@ -1092,6 +1381,20 @@ function TranscriptionDetailWorkspace({
                         >
                           Full Text
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('analysis')}
+                          className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                            viewMode === 'analysis'
+                              ? 'bg-[#0F172A] text-white'
+                              : latestAnalysis &&
+                                  latestAnalysis.overall_priority === 'HIGH'
+                                ? 'text-rose-700 hover:bg-rose-50'
+                                : 'text-[#64748B] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          Risk Analysis ({latestAnalysis?.findings.length ?? 0})
+                        </button>
                       </div>
                     </div>
 
@@ -1149,9 +1452,35 @@ function TranscriptionDetailWorkspace({
                   </div>
                 )}
 
-                {/* Transcript Content Container */}
+                {/* Transcript & Analysis Content Container */}
                 <div className="flex-1 overflow-y-auto p-4 max-h-[760px]">
-                  {viewMode === 'speaker' ? (
+                  {viewMode === 'analysis' ? (
+                    <ConversationAnalysisPanel
+                      recordingId={detail.id}
+                      workspace={analysisWorkspace}
+                      speakers={latestDiarization?.speakers ?? []}
+                      onSeekAndPlay={(sec) => seekToSeconds(sec, true)}
+                      onJumpToTranscriptSegment={(segIdx, spkLabel) => {
+                        if (latestDiarization) {
+                          setViewMode('speaker')
+                          if (spkLabel) setSpeakerFilter('ALL')
+                        } else {
+                          setViewMode('segments')
+                        }
+                        const matched =
+                          attributedSegments.find((s) => s.sequence_index === segIdx) ??
+                          rawSegments.find((s) => s.sequence_index === segIdx)
+                        if (matched) {
+                          seekToSeconds(matched.start_seconds, false)
+                        }
+                      }}
+                      onWorkspaceChanged={() => {
+                        void loadAnalysisWorkspace(detail.id)
+                        void loadDetail(detail.id, true)
+                        onUpdated?.()
+                      }}
+                    />
+                  ) : viewMode === 'speaker' ? (
                     !latestDiarization ? (
                       <div className="flex flex-col items-center justify-center py-14 text-center">
                         <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#2563EB]">
@@ -1201,16 +1530,46 @@ function TranscriptionDetailWorkspace({
                                   ? `Speaker ${spkIdx + 1} (${seg.speaker_label})`
                                   : seg.speaker_label)
 
-                          return (
-                            <button
-                              key={seg.id}
-                              type="button"
-                              onClick={() => seekToSeconds(seg.start_seconds, true)}
-                              className={`w-full rounded-xl border p-3.5 text-left transition-all ${
-                                isActive
-                                  ? 'border-[#2563EB] bg-blue-50/75 shadow-2xs'
+                          const segFindings =
+                            findingsBySegmentIndex.get(seg.sequence_index) ?? []
+                          const segWarnings =
+                            qualityWarningsBySegmentIndex.get(seg.sequence_index) ??
+                            []
+                          const activeCorrection =
+                            activeCorrectionsBySegIndex.get(seg.sequence_index)
+                          const hasHighFinding = segFindings.some(
+                            (f) => f.review_priority === 'HIGH',
+                          )
+                          const hasAnyFinding = segFindings.length > 0
+                          const isUncertainQuality =
+                            seg.attribution_status === 'UNCERTAIN' ||
+                            segWarnings.length > 0
+                          const containerTone = isActive
+                            ? 'border-[#2563EB] bg-blue-50/75 shadow-2xs'
+                            : hasHighFinding
+                              ? 'border-rose-300 bg-rose-50/70 hover:border-rose-400'
+                              : hasAnyFinding
+                                ? 'border-amber-300 bg-amber-50/70 hover:border-amber-400'
+                                : isUncertainQuality
+                                  ? 'border-slate-300 bg-slate-100/70 hover:border-slate-400'
                                   : 'border-[#E2E8F0] bg-white hover:border-slate-300 hover:bg-[#F8FAFC]'
-                              }`}
+                          const displayedText = activeCorrection
+                            ? activeCorrection.corrected_text
+                            : seg.text
+
+                          return (
+                            <div
+                              key={seg.id}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => seekToSeconds(seg.start_seconds, true)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault()
+                                  seekToSeconds(seg.start_seconds, true)
+                                }
+                              }}
+                              className={`w-full cursor-pointer rounded-xl border p-3.5 text-left transition-all ${containerTone}`}
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1235,27 +1594,119 @@ function TranscriptionDetailWorkspace({
                                   {seg.overlap_detected && (
                                     <Badge tone="warning">Overlap</Badge>
                                   )}
+                                  {segFindings.map((f) => (
+                                    <Badge
+                                      key={f.id}
+                                      tone={
+                                        f.review_priority === 'HIGH'
+                                          ? 'error'
+                                          : 'warning'
+                                      }
+                                    >
+                                      {ANALYSIS_CATEGORY_META[f.category].shortLabel}
+                                    </Badge>
+                                  ))}
+                                  {segWarnings.length > 0 && (
+                                    <Badge tone="neutral">Quality Check</Badge>
+                                  )}
+                                  {activeCorrection && (
+                                    <Badge tone="primary">Admin Verified</Badge>
+                                  )}
                                 </div>
 
-                                <span
-                                  className={`rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-                                    isActive
-                                      ? 'bg-[#2563EB] text-white'
-                                      : 'bg-slate-100 text-[#475569]'
-                                  }`}
-                                >
-                                  {formatDuration(seg.start_seconds)} –{' '}
-                                  {formatDuration(seg.end_seconds)}
-                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  {latestResult && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        openCorrectionEditor(
+                                          seg.sequence_index,
+                                          displayedText,
+                                          seg.source_transcription_segment_id,
+                                        )
+                                      }}
+                                      title="Add non-destructive admin transcript correction"
+                                      className="inline-flex items-center gap-1 rounded-md border border-[#E2E8F0] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#475569] hover:border-[#2563EB] hover:text-[#2563EB]"
+                                    >
+                                      <Edit3 className="h-2.5 w-2.5" />
+                                      Correct
+                                    </button>
+                                  )}
+                                  <span
+                                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                                      isActive
+                                        ? 'bg-[#2563EB] text-white'
+                                        : 'bg-slate-100 text-[#475569]'
+                                    }`}
+                                  >
+                                    {formatDuration(seg.start_seconds)} –{' '}
+                                    {formatDuration(seg.end_seconds)}
+                                  </span>
+                                </div>
                               </div>
 
                               <p
                                 dir="auto"
                                 className="text-sm leading-relaxed text-[#0F172A]"
                               >
-                                {seg.text}
+                                {displayedText}
                               </p>
-                            </button>
+                              {activeCorrection && (
+                                <p
+                                  dir="auto"
+                                  className="mt-1 text-[11px] text-[#64748B]"
+                                >
+                                  Original ASR preserved: &ldquo;{seg.text}&rdquo;
+                                </p>
+                              )}
+
+                              {editingCorrectionIdx === seg.sequence_index && (
+                                <form
+                                  onClick={(e) => e.stopPropagation()}
+                                  onSubmit={(e) => void handleSaveCorrection(e)}
+                                  className="mt-2.5 space-y-2 rounded-lg border border-blue-200 bg-white p-2.5"
+                                >
+                                  <textarea
+                                    rows={2}
+                                    value={correctionDraftText}
+                                    onChange={(e) =>
+                                      setCorrectionDraftText(e.target.value)
+                                    }
+                                    className="w-full rounded border border-[#CBD5E1] p-2 text-xs text-[#0F172A]"
+                                    placeholder="Verified wording for future re-analysis..."
+                                    required
+                                  />
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <input
+                                      type="text"
+                                      value={correctionDraftReason}
+                                      onChange={(e) =>
+                                        setCorrectionDraftReason(e.target.value)
+                                      }
+                                      placeholder="Optional reason (e.g., ASR unit misheard)"
+                                      className="flex-1 rounded border border-[#CBD5E1] px-2 py-1 text-xs"
+                                    />
+                                    <Button
+                                      type="submit"
+                                      size="sm"
+                                      variant="primary"
+                                      isLoading={correctionSaving}
+                                    >
+                                      Save Correction
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      onClick={() => setEditingCorrectionIdx(null)}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                </form>
+                              )}
+                            </div>
                           )
                         })}
                       </div>
@@ -1309,16 +1760,43 @@ function TranscriptionDetailWorkspace({
                           currentTime >= seg.start_seconds &&
                           currentTime <=
                             Math.max(seg.end_seconds, seg.start_seconds + 0.1)
-                        return (
-                          <button
-                            key={seg.id}
-                            type="button"
-                            onClick={() => seekToSeconds(seg.start_seconds, true)}
-                            className={`w-full rounded-xl border p-3 text-left transition-all ${
-                              isActive
-                                ? 'border-[#2563EB] bg-blue-50/70 shadow-2xs'
+                        const segFindings =
+                          findingsBySegmentIndex.get(seg.sequence_index) ?? []
+                        const segWarnings =
+                          qualityWarningsBySegmentIndex.get(seg.sequence_index) ??
+                          []
+                        const activeCorrection =
+                          activeCorrectionsBySegIndex.get(seg.sequence_index)
+                        const hasHighFinding = segFindings.some(
+                          (f) => f.review_priority === 'HIGH',
+                        )
+                        const hasAnyFinding = segFindings.length > 0
+                        const containerTone = isActive
+                          ? 'border-[#2563EB] bg-blue-50/70 shadow-2xs'
+                          : hasHighFinding
+                            ? 'border-rose-300 bg-rose-50/70 hover:border-rose-400'
+                            : hasAnyFinding
+                              ? 'border-amber-300 bg-amber-50/70 hover:border-amber-400'
+                              : segWarnings.length > 0
+                                ? 'border-slate-300 bg-slate-100/70'
                                 : 'border-[#E2E8F0] bg-white hover:border-slate-300 hover:bg-[#F8FAFC]'
-                            }`}
+                        const displayedText = activeCorrection
+                          ? activeCorrection.corrected_text
+                          : seg.text
+
+                        return (
+                          <div
+                            key={seg.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => seekToSeconds(seg.start_seconds, true)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault()
+                                seekToSeconds(seg.start_seconds, true)
+                              }
+                            }}
+                            className={`w-full cursor-pointer rounded-xl border p-3 text-left transition-all ${containerTone}`}
                           >
                             <div className="flex items-start gap-3">
                               <span
@@ -1331,14 +1809,118 @@ function TranscriptionDetailWorkspace({
                                 {formatDuration(seg.start_seconds)} –{' '}
                                 {formatDuration(seg.end_seconds)}
                               </span>
-                              <p
-                                dir="auto"
-                                className="flex-1 text-sm leading-relaxed text-[#0F172A]"
+                              <div className="flex-1 space-y-1">
+                                {(segFindings.length > 0 ||
+                                  segWarnings.length > 0 ||
+                                  activeCorrection) && (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {segFindings.map((f) => (
+                                      <Badge
+                                        key={f.id}
+                                        tone={
+                                          f.review_priority === 'HIGH'
+                                            ? 'error'
+                                            : 'warning'
+                                        }
+                                      >
+                                        {
+                                          ANALYSIS_CATEGORY_META[f.category]
+                                            .shortLabel
+                                        }
+                                      </Badge>
+                                    ))}
+                                    {segWarnings.length > 0 && (
+                                      <Badge tone="neutral">Quality Check</Badge>
+                                    )}
+                                    {activeCorrection && (
+                                      <Badge tone="primary">
+                                        Admin Verified
+                                      </Badge>
+                                    )}
+                                  </div>
+                                )}
+                                <p
+                                  dir="auto"
+                                  className="text-sm leading-relaxed text-[#0F172A]"
+                                >
+                                  {displayedText}
+                                </p>
+                                {activeCorrection && (
+                                  <p
+                                    dir="auto"
+                                    className="text-[11px] text-[#64748B]"
+                                  >
+                                    Original ASR preserved: &ldquo;{seg.text}
+                                    &rdquo;
+                                  </p>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  openCorrectionEditor(
+                                    seg.sequence_index,
+                                    displayedText,
+                                    seg.id,
+                                  )
+                                }}
+                                title="Add non-destructive admin transcript correction"
+                                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#E2E8F0] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#475569] hover:border-[#2563EB] hover:text-[#2563EB]"
                               >
-                                {seg.text}
-                              </p>
+                                <Edit3 className="h-2.5 w-2.5" />
+                                Correct
+                              </button>
                             </div>
-                          </button>
+
+                            {editingCorrectionIdx === seg.sequence_index && (
+                              <form
+                                onClick={(e) => e.stopPropagation()}
+                                onSubmit={(e) => void handleSaveCorrection(e)}
+                                className="mt-2.5 space-y-2 rounded-lg border border-blue-200 bg-white p-2.5"
+                              >
+                                <textarea
+                                  rows={2}
+                                  value={correctionDraftText}
+                                  onChange={(e) =>
+                                    setCorrectionDraftText(e.target.value)
+                                  }
+                                  className="w-full rounded border border-[#CBD5E1] p-2 text-xs text-[#0F172A]"
+                                  placeholder="Verified wording for future re-analysis..."
+                                  required
+                                />
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <input
+                                    type="text"
+                                    value={correctionDraftReason}
+                                    onChange={(e) =>
+                                      setCorrectionDraftReason(e.target.value)
+                                    }
+                                    placeholder="Optional reason (e.g., ASR unit misheard)"
+                                    className="flex-1 rounded border border-[#CBD5E1] px-2 py-1 text-xs"
+                                  />
+                                  <Button
+                                    type="submit"
+                                    size="sm"
+                                    variant="primary"
+                                    isLoading={correctionSaving}
+                                  >
+                                    Save Correction
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() =>
+                                      setEditingCorrectionIdx(null)
+                                    }
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              </form>
+                            )}
+                          </div>
                         )
                       })}
                     </div>

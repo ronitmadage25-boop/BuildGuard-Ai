@@ -1,9 +1,12 @@
 import type {
+  AnalysisCategory,
+  AnalysisOverallPriority,
   ApprovalStatus,
   AvailabilityStatus,
   BookingStatus,
   CallStatus,
   ConstructionStatus,
+  FindingReviewStatus,
   LeadPriority,
   LeadStatus,
   MilestoneStatus,
@@ -353,4 +356,51 @@ export function getSpeakerColorStyle(
       ? orderedSpeakerLabels.indexOf(speakerLabel)
       : Number(speakerLabel.replace(/\D+/g, '')) || 0
   return SPEAKER_COLOR_PALETTE[Math.abs(idx) % SPEAKER_COLOR_PALETTE.length]
+}
+
+export const ANALYSIS_CATEGORY_META: Record<
+  AnalysisCategory,
+  { label: string; shortLabel: string }
+> = {
+  UNAUTHORIZED_PERSONAL_PAYMENT: {
+    label: 'Unauthorized Personal Payment Request',
+    shortLabel: 'Personal Payment',
+  },
+  CONCEALMENT: {
+    label: 'Concealment / Do Not Inform Office',
+    shortLabel: 'Concealment',
+  },
+  UNOFFICIAL_TRANSACTIONS: {
+    label: 'Unofficial / Non-Receipt Transaction',
+    shortLabel: 'Unofficial Deal',
+  },
+  POTENTIAL_PRICE_MANIPULATION: {
+    label: 'Potential Off-Book Price Manipulation',
+    shortLabel: 'Price Manipulation',
+  },
+  UNAUTHORIZED_COMMITMENTS: {
+    label: 'Unauthorized Commitment / Guarantee',
+    shortLabel: 'Unauth Commitment',
+  },
+}
+
+export const ANALYSIS_PRIORITY_META: Record<
+  AnalysisOverallPriority,
+  { label: string; tone: BadgeTone }
+> = {
+  NONE: { label: 'No Flags', tone: 'success' },
+  LOW: { label: 'Low Priority', tone: 'primary' },
+  MEDIUM: { label: 'Medium Priority', tone: 'warning' },
+  HIGH: { label: 'High Priority', tone: 'error' },
+}
+
+export const FINDING_REVIEW_STATUS_META: Record<
+  FindingReviewStatus,
+  { label: string; tone: BadgeTone }
+> = {
+  PENDING_REVIEW: { label: 'Pending Review', tone: 'warning' },
+  CONFIRMED_POLICY_CONCERN: { label: 'Confirmed Concern', tone: 'error' },
+  FALSE_POSITIVE: { label: 'False Positive', tone: 'neutral' },
+  INSUFFICIENT_EVIDENCE: { label: 'Insufficient Evidence', tone: 'neutral' },
+  RESOLVED: { label: 'Resolved', tone: 'success' },
 }

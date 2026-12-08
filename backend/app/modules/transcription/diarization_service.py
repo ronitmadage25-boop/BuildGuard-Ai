@@ -629,6 +629,15 @@ def update_speaker_attribution_for_admin(
     spk.role_confirmed_by_user_id = admin_user.id
     spk.role_confirmed_at = utc_now()
 
+    from app.modules.transcription.analysis_service import mark_analyses_stale_for_recording
+
+    mark_analyses_stale_for_recording(
+        db,
+        recording_id=recording_id,
+        company_id=admin_user.company_id,
+        reason="Speaker role or display label updated; re-analyze to reflect updated speaker context.",
+    )
+
     record_audit_log(
         db,
         action="AI_SPEAKER_ROLE_UPDATED",
@@ -733,6 +742,14 @@ def realign_existing_diarization_for_admin(
         )
 
     res.transcription_result_id = latest_tx.id
+    from app.modules.transcription.analysis_service import mark_analyses_stale_for_recording
+
+    mark_analyses_stale_for_recording(
+        db,
+        recording_id=recording_id,
+        company_id=admin_user.company_id,
+        reason="Speaker diarization re-aligned against transcript; re-analyze conversation.",
+    )
     record_audit_log(
         db,
         action="AI_DIARIZATION_REALIGNED",
@@ -1170,6 +1187,15 @@ def process_claimed_diarization_job(
         job.heartbeat_at = job.completed_at
         job.processing_duration_seconds = elapsed
         job.error_message = None
+
+        from app.modules.transcription.analysis_service import mark_analyses_stale_for_recording
+
+        mark_analyses_stale_for_recording(
+            db,
+            recording_id=rec.id,
+            company_id=job.company_id,
+            reason="New Pyannote speaker diarization completed; re-analyze conversation to include updated speakers.",
+        )
 
         record_audit_log(
             db,

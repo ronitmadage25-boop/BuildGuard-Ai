@@ -35,11 +35,15 @@ from app.modules.inventory.models import (
 )
 from app.modules.transcription.models import (
     AudioRecording,
+    ConversationAnalysisFinding,
+    ConversationAnalysisJob,
+    ConversationAnalysisResult,
     DetectedSpeaker,
     SpeakerAttributedSegment,
     SpeakerDiarizationJob,
     SpeakerDiarizationResult,
     SpeakerInterval,
+    TranscriptCorrection,
     TranscriptionJob,
     TranscriptionResult,
     TranscriptionSegment,
@@ -82,4 +86,8 @@ __all__ = [
     "DetectedSpeaker",
     "SpeakerInterval",
     "SpeakerAttributedSegment",
+    "TranscriptCorrection",
+    "ConversationAnalysisJob",
+    "ConversationAnalysisResult",
+    "ConversationAnalysisFinding",
 ]

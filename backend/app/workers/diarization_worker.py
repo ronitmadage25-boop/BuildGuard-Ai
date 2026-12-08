@@ -25,6 +25,10 @@ from app.modules.transcription.diarization_service import (
     recover_stale_diarization_jobs,
     update_diarization_job_heartbeat,
 )
+from app.modules.transcription.worker_coordination import (
+    acquire_heavy_ai_claim_xact_lock,
+    is_heavy_ai_slot_busy,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -144,9 +148,12 @@ def main(argv: list[str] | None = None) -> int:
                 )
             ):
                 with session_factory() as cdb:
-                    job = claim_next_queued_diarization_job(
-                        cdb, worker_id=args.worker_id
-                    )
+                    if not acquire_heavy_ai_claim_xact_lock(cdb) or is_heavy_ai_slot_busy(cdb):
+                        job = None
+                    else:
+                        job = claim_next_queued_diarization_job(
+                            cdb, worker_id=args.worker_id
+                        )
                 if job is None:
                     break
                 claimed_any = True

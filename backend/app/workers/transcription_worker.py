@@ -25,6 +25,10 @@ from app.modules.transcription.service import (
     recover_stale_jobs,
     update_job_heartbeat,
 )
+from app.modules.transcription.worker_coordination import (
+    acquire_heavy_ai_claim_xact_lock,
+    is_heavy_ai_slot_busy,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -137,7 +141,10 @@ def main(argv: list[str] | None = None) -> int:
                 and (args.max_jobs <= 0 or processed_total + len(active_futures) < args.max_jobs)
             ):
                 with session_factory() as cdb:
-                    job = claim_next_queued_job(cdb, worker_id=args.worker_id)
+                    if not acquire_heavy_ai_claim_xact_lock(cdb) or is_heavy_ai_slot_busy(cdb):
+                        job = None
+                    else:
+                        job = claim_next_queued_job(cdb, worker_id=args.worker_id)
                 if job is None:
                     break
                 claimed_any = True

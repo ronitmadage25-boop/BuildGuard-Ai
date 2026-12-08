@@ -863,6 +863,11 @@ export interface AudioRecordingItem {
   detected_speaker_count: number | null
   possible_additional_speaker: boolean
   latest_diarization_job: SpeakerDiarizationJobItem | null
+  analysis_status: AnalysisJobState
+  analysis_priority: AnalysisOverallPriority | null
+  analysis_findings_count: number | null
+  analysis_is_stale: boolean
+  latest_analysis_job: ConversationAnalysisJobItem | null
 }
 
 export interface AudioRecordingDetailItem extends AudioRecordingItem {
@@ -870,6 +875,8 @@ export interface AudioRecordingDetailItem extends AudioRecordingItem {
   latest_result: TranscriptionResultItem | null
   diarization_jobs: SpeakerDiarizationJobItem[]
   latest_diarization_result: SpeakerDiarizationResultItem | null
+  analysis_jobs: ConversationAnalysisJobItem[]
+  latest_analysis_result: ConversationAnalysisResultItem | null
 }
 
 export interface TranscriptionOverviewResponse {
@@ -889,6 +896,11 @@ export interface TranscriptionOverviewResponse {
   diarization_model: string
   diarization_completed_count: number
   diarization_active_jobs: number
+  ai_analysis_enabled: boolean
+  analysis_model: string
+  analysis_completed_count: number
+  analysis_high_priority_count: number
+  analysis_active_jobs: number
 }
 
 // Phase 6.2: Local AI Speaker Diarization & Speaker-Attributed Transcripts
@@ -1029,4 +1041,187 @@ export interface RecordingDiarizationWorkspaceResponse {
   status: DiarizationStatus
   latest_job: SpeakerDiarizationJobItem | null
   latest_result: SpeakerDiarizationResultItem | null
+}
+
+// Phase 6.3: Local Qwen3 Contextual Conversation Analysis & Human Review
+export type AnalysisCategory =
+  | 'UNAUTHORIZED_PERSONAL_PAYMENT'
+  | 'CONCEALMENT'
+  | 'UNOFFICIAL_TRANSACTIONS'
+  | 'POTENTIAL_PRICE_MANIPULATION'
+  | 'UNAUTHORIZED_COMMITMENTS'
+
+export type AnalysisFindingPriority = 'LOW' | 'MEDIUM' | 'HIGH'
+export type AnalysisOverallPriority = 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH'
+export type AnalysisResultStatus =
+  | 'COMPLETED'
+  | 'NEEDS_REVIEW'
+  | 'INSUFFICIENT_EVIDENCE'
+export type AnalysisJobState =
+  | 'NOT_STARTED'
+  | 'QUEUED'
+  | 'PROCESSING'
+  | 'COMPLETED'
+  | 'FAILED'
+export type FindingReviewStatus =
+  | 'PENDING_REVIEW'
+  | 'CONFIRMED_POLICY_CONCERN'
+  | 'FALSE_POSITIVE'
+  | 'INSUFFICIENT_EVIDENCE'
+  | 'RESOLVED'
+
+export interface OllamaHealthResponse {
+  ai_analysis_enabled: boolean
+  reachable: boolean
+  model_available: boolean
+  model_name: string
+  ollama_version: string | null
+  model_digest: string | null
+  parameter_size: string | null
+  quantization_level: string | null
+  loaded_in_memory: boolean
+  license_summary: string | null
+  error: string | null
+}
+
+export interface TranscriptCorrectionCreatePayload {
+  segment_index: number
+  source_transcription_segment_id?: string | null
+  corrected_text: string
+  correction_reason?: string | null
+}
+
+export interface TranscriptCorrectionItem {
+  id: string
+  audio_recording_id: string
+  transcription_result_id: string
+  source_transcription_segment_id: string | null
+  segment_index: number
+  original_text_snapshot: string
+  corrected_text: string
+  correction_reason: string | null
+  is_active: boolean
+  corrected_by_user_id: string | null
+  created_at: string
+}
+
+export interface FindingReviewUpdatePayload {
+  review_status: FindingReviewStatus
+  admin_review_notes?: string | null
+}
+
+export interface ConversationAnalysisJobItem {
+  id: string
+  company_id: string
+  audio_recording_id: string
+  transcription_result_id: string | null
+  diarization_result_id: string | null
+  requested_by_user_id: string | null
+  status: AnalysisJobState
+  attempt_number: number
+  max_attempts: number
+  worker_id: string | null
+  model_name: string
+  rule_version: string
+  prompt_version: string
+  error_message: string | null
+  queued_at: string
+  started_at: string | null
+  heartbeat_at: string | null
+  completed_at: string | null
+  processing_duration_seconds: number | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ConversationAnalysisFindingItem {
+  id: string
+  analysis_result_id: string
+  audio_recording_id: string
+  category: AnalysisCategory
+  review_priority: AnalysisFindingPriority
+  detection_source: 'HYBRID' | 'AI_CONTEXTUAL' | 'RULE_VERIFIED'
+  evidence_segment_ids: string[]
+  evidence_segment_indices: number[]
+  exact_quote: string
+  highlighted_phrase: string | null
+  start_seconds: number
+  end_seconds: number
+  speaker_label: string
+  verified_speaker_role: string | null
+  reason: string
+  surrounding_context: string
+  alternative_interpretation: string
+  recommended_action: string
+  review_status: FindingReviewStatus
+  reviewed_by_user_id: string | null
+  reviewed_at: string | null
+  admin_review_notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface AnalysisMentionedAmount {
+  raw_text: string
+  context: string
+  segment_index: number
+  start_seconds: number
+  end_seconds: number
+}
+
+export interface AnalysisQualityWarning {
+  code: string
+  severity: 'WARNING' | 'CRITICAL'
+  segment_index: number | null
+  message: string
+  excerpt: string | null
+}
+
+export interface ConversationAnalysisResultItem {
+  id: string
+  company_id: string
+  audio_recording_id: string
+  analysis_job_id: string
+  transcription_result_id: string | null
+  diarization_result_id: string | null
+  customer_id: string | null
+  employee_id: string | null
+  model_name: string
+  model_version: string | null
+  rule_version: string
+  prompt_version: string
+  processing_duration_seconds: number
+  analysis_status: AnalysisResultStatus
+  overall_priority: AnalysisOverallPriority
+  analyzed_segment_count: number
+  total_segment_count: number
+  coverage_ratio: number
+  chunk_count: number
+  rejected_ungrounded_count: number
+  conversation_overview: string
+  discussed_requirements: string[]
+  mentioned_amounts: AnalysisMentionedAmount[]
+  commitments: string[]
+  quality_warnings: AnalysisQualityWarning[]
+  limitations: string[]
+  additional_speaker_notice: boolean
+  prompt_injection_detected: boolean
+  is_stale: boolean
+  stale_reason: string | null
+  human_verification_notice: string
+  created_at: string
+  updated_at: string
+  findings: ConversationAnalysisFindingItem[]
+}
+
+export interface RecordingAnalysisWorkspaceResponse {
+  audio_recording_id: string
+  ai_analysis_enabled: boolean
+  ollama_status: OllamaHealthResponse
+  status: AnalysisJobState
+  is_stale: boolean
+  stale_reason: string | null
+  latest_job: ConversationAnalysisJobItem | null
+  latest_result: ConversationAnalysisResultItem | null
+  corrections: TranscriptCorrectionItem[]
 }

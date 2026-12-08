@@ -102,6 +102,24 @@ class Settings(BaseSettings):
     diarization_default_max_speakers: int | None = None
     diarization_torch_threads: int = 4
 
+    # Phase 6.3: Local AI Conversation Analysis (Ollama + Qwen3 4B)
+    ai_analysis_enabled: bool = True
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen3:4b"
+    ollama_temperature: float = 0.0
+    ollama_context_length: int = 4096
+    ollama_timeout_seconds: int = 300
+    ollama_keep_alive: str = "60s"
+    ollama_disable_thinking: bool = True
+    analysis_worker_concurrency: int = 1
+    analysis_poll_interval_seconds: float = 2.0
+    analysis_stale_job_timeout_seconds: int = 1200
+    analysis_max_retries: int = 3
+    analysis_chunk_max_chars: int = 2400
+    analysis_chunk_overlap_segments: int = 3
+    analysis_rule_version: str = "rules-v1.0"
+    analysis_prompt_version: str = "prompt-v1.0"
+
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_ROOT / ".env"),
         env_file_encoding="utf-8",

@@ -157,6 +157,21 @@ class AudioRecording(Base):
         cascade="all, delete-orphan",
         order_by="desc(SpeakerDiarizationResult.created_at)",
     )
+    transcript_corrections: Mapped[list[TranscriptCorrection]] = relationship(
+        back_populates="audio_recording",
+        cascade="all, delete-orphan",
+        order_by="desc(TranscriptCorrection.created_at)",
+    )
+    analysis_jobs: Mapped[list[ConversationAnalysisJob]] = relationship(
+        back_populates="audio_recording",
+        cascade="all, delete-orphan",
+        order_by="desc(ConversationAnalysisJob.created_at)",
+    )
+    analysis_results: Mapped[list[ConversationAnalysisResult]] = relationship(
+        back_populates="audio_recording",
+        cascade="all, delete-orphan",
+        order_by="desc(ConversationAnalysisResult.created_at)",
+    )
 
     __table_args__ = (
         CheckConstraint(
@@ -804,5 +819,418 @@ class SpeakerAttributedSegment(Base):
         CheckConstraint(
             "start_seconds >= 0 AND end_seconds >= start_seconds",
             name="speaker_attributed_segments_time_bounds_valid",
+        ),
+    )
+
+
+class TranscriptCorrection(Base):
+    """Administrator-verified versioned corrections preserving original Whisper text intact."""
+
+    __tablename__ = "transcript_corrections"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    transcription_result_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transcription_results.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    source_transcription_segment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transcription_segments.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    segment_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    original_text_snapshot: Mapped[str] = mapped_column(Text, nullable=False)
+    corrected_text: Mapped[str] = mapped_column(Text, nullable=False)
+    correction_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    corrected_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+
+    audio_recording: Mapped[AudioRecording] = relationship(
+        back_populates="transcript_corrections"
+    )
+
+    __table_args__ = (
+        CheckConstraint("segment_index >= 0", name="transcript_corrections_seg_non_neg"),
+        Index(
+            "ix_transcript_corrections_rec_tx",
+            "audio_recording_id",
+            "transcription_result_id",
+        ),
+    )
+
+
+class ConversationAnalysisJob(Base):
+    """Durable PostgreSQL-backed conversation analysis queue for Qwen3 + hybrid rules."""
+
+    __tablename__ = "conversation_analysis_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    transcription_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transcription_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    diarization_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("speaker_diarization_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    requested_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="QUEUED", server_default="QUEUED"
+    )
+    attempt_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3, server_default="3"
+    )
+    worker_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+    model_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    rule_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    error_message: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    queued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    processing_duration_seconds: Mapped[float | None] = mapped_column(
+        Float, nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    audio_recording: Mapped[AudioRecording] = relationship(
+        back_populates="analysis_jobs"
+    )
+    result: Mapped[ConversationAnalysisResult | None] = relationship(
+        back_populates="job", uselist=False, cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED')",
+            name="analysis_jobs_status_valid",
+        ),
+        CheckConstraint(
+            "attempt_number >= 1 AND max_attempts >= 1",
+            name="analysis_jobs_attempts_valid",
+        ),
+        Index(
+            "ix_analysis_jobs_status_queued",
+            "status",
+            "queued_at",
+        ),
+        Index(
+            "ix_analysis_jobs_company_status",
+            "company_id",
+            "status",
+        ),
+        Index(
+            "uq_analysis_jobs_one_active_per_recording",
+            "audio_recording_id",
+            unique=True,
+            postgresql_where=text("status IN ('QUEUED', 'PROCESSING')"),
+        ),
+    )
+
+
+class ConversationAnalysisResult(Base):
+    """Persisted versioned contextual analysis summary, quality report & monetary mentions."""
+
+    __tablename__ = "conversation_analysis_results"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    analysis_job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("conversation_analysis_jobs.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    transcription_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transcription_results.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    diarization_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("speaker_diarization_results.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("customers.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    model_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    model_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    rule_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    processing_duration_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+
+    analysis_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="COMPLETED", server_default="COMPLETED"
+    )
+    overall_priority: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="NONE", server_default="NONE"
+    )
+    analyzed_segment_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    total_segment_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    coverage_ratio: Mapped[float] = mapped_column(
+        Float, nullable=False, default=1.0, server_default="1"
+    )
+    chunk_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    rejected_ungrounded_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+
+    conversation_overview: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    discussed_requirements_json: Mapped[list[str] | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    mentioned_amounts_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    commitments_json: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    quality_warnings_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    limitations_json: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+
+    additional_speaker_notice: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    prompt_injection_detected: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    is_stale: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    stale_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    audio_recording: Mapped[AudioRecording] = relationship(
+        back_populates="analysis_results"
+    )
+    job: Mapped[ConversationAnalysisJob] = relationship(back_populates="result")
+    findings: Mapped[list[ConversationAnalysisFinding]] = relationship(
+        back_populates="analysis_result",
+        cascade="all, delete-orphan",
+        order_by="ConversationAnalysisFinding.start_seconds",
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "analysis_status IN ('COMPLETED', 'NEEDS_REVIEW', 'INSUFFICIENT_EVIDENCE')",
+            name="analysis_results_status_valid",
+        ),
+        CheckConstraint(
+            "overall_priority IN ('NONE', 'LOW', 'MEDIUM', 'HIGH')",
+            name="analysis_results_priority_valid",
+        ),
+    )
+
+
+class ConversationAnalysisFinding(Base):
+    """Evidence-grounded suspicious statement finding & administrator review state."""
+
+    __tablename__ = "conversation_analysis_findings"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    analysis_result_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("conversation_analysis_results.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    category: Mapped[str] = mapped_column(String(48), nullable=False)
+    review_priority: Mapped[str] = mapped_column(String(16), nullable=False)
+    detection_source: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="HYBRID", server_default="HYBRID"
+    )
+    evidence_segment_ids_json: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    evidence_segment_indices_json: Mapped[list[int]] = mapped_column(
+        JSONB, nullable=False
+    )
+    exact_quote: Mapped[str] = mapped_column(Text, nullable=False)
+    highlighted_phrase: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    start_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    end_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    speaker_label: Mapped[str] = mapped_column(String(64), nullable=False)
+    verified_speaker_role: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    surrounding_context: Mapped[str] = mapped_column(Text, nullable=False)
+    alternative_interpretation: Mapped[str] = mapped_column(Text, nullable=False)
+    recommended_action: Mapped[str] = mapped_column(Text, nullable=False)
+
+    review_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="PENDING_REVIEW",
+        server_default="PENDING_REVIEW",
+    )
+    reviewed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    admin_review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    analysis_result: Mapped[ConversationAnalysisResult] = relationship(
+        back_populates="findings"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "category IN ('UNAUTHORIZED_PERSONAL_PAYMENT', 'CONCEALMENT', "
+            "'UNOFFICIAL_TRANSACTIONS', 'POTENTIAL_PRICE_MANIPULATION', 'UNAUTHORIZED_COMMITMENTS')",
+            name="analysis_findings_category_valid",
+        ),
+        CheckConstraint(
+            "review_priority IN ('LOW', 'MEDIUM', 'HIGH')",
+            name="analysis_findings_priority_valid",
+        ),
+        CheckConstraint(
+            "detection_source IN ('HYBRID', 'AI_CONTEXTUAL', 'RULE_VERIFIED')",
+            name="analysis_findings_source_valid",
+        ),
+        CheckConstraint(
+            "review_status IN ('PENDING_REVIEW', 'CONFIRMED_POLICY_CONCERN', "
+            "'FALSE_POSITIVE', 'INSUFFICIENT_EVIDENCE', 'RESOLVED')",
+            name="analysis_findings_review_status_valid",
+        ),
+        CheckConstraint(
+            "start_seconds >= 0 AND end_seconds >= start_seconds",
+            name="analysis_findings_time_bounds_valid",
         ),
     )

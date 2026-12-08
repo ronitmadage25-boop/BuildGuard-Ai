@@ -26,7 +26,16 @@ from app.core.storage import build_audio_range_response
 from app.db.session import get_db
 from app.modules.identity.dependencies import get_client_ip, get_user_agent, require_admin
 from app.modules.identity.models import User
-from app.modules.transcription import diarization_service, service
+from app.modules.transcription import analysis_service, diarization_service, service
+from app.modules.transcription.analysis_schemas import (
+    ConversationAnalysisFindingResponse,
+    ConversationAnalysisJobResponse,
+    FindingReviewUpdateRequest,
+    OllamaHealthResponse,
+    RecordingAnalysisWorkspaceResponse,
+    TranscriptCorrectionCreateRequest,
+    TranscriptCorrectionResponse,
+)
 from app.modules.transcription.audio_pipeline import build_normalized_wav_playback_bytes
 from app.modules.transcription.diarization_schemas import (
     DetectedSpeakerResponse,
@@ -531,4 +540,152 @@ def export_speaker_attributed_transcript(
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
         },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 6.3: Local Qwen3 Contextual Conversation Analysis & Human Review
+# ---------------------------------------------------------------------------
+
+
+@router.get("/analysis/health", response_model=OllamaHealthResponse)
+def get_local_analysis_health(
+    admin_user: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+) -> OllamaHealthResponse:
+    _ = admin_user
+    return analysis_service.check_ollama_health_for_admin(settings=settings)
+
+
+@router.get(
+    "/recordings/{recording_id}/analysis",
+    response_model=RecordingAnalysisWorkspaceResponse,
+)
+def get_recording_analysis_workspace(
+    recording_id: uuid.UUID,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> RecordingAnalysisWorkspaceResponse:
+    return analysis_service.get_recording_analysis_workspace_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        settings=settings,
+    )
+
+
+@router.post(
+    "/recordings/{recording_id}/analysis/jobs",
+    response_model=ConversationAnalysisJobResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def start_conversation_analysis_job(
+    recording_id: uuid.UUID,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ConversationAnalysisJobResponse:
+    return analysis_service.enqueue_analysis_job_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        settings=settings,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.get(
+    "/analysis-jobs/{job_id}",
+    response_model=ConversationAnalysisJobResponse,
+)
+def get_conversation_analysis_job_status(
+    job_id: uuid.UUID,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> ConversationAnalysisJobResponse:
+    return analysis_service.get_analysis_job_status_for_admin(
+        db, admin_user=admin_user, job_id=job_id
+    )
+
+
+@router.post(
+    "/analysis-jobs/{job_id}/retry",
+    response_model=ConversationAnalysisJobResponse,
+)
+def retry_conversation_analysis_job(
+    job_id: uuid.UUID,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ConversationAnalysisJobResponse:
+    return analysis_service.retry_analysis_job_for_admin(
+        db,
+        admin_user=admin_user,
+        job_id=job_id,
+        settings=settings,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.patch(
+    "/recordings/{recording_id}/analysis/findings/{finding_id}",
+    response_model=ConversationAnalysisFindingResponse,
+)
+def review_conversation_analysis_finding(
+    recording_id: uuid.UUID,
+    finding_id: uuid.UUID,
+    payload: FindingReviewUpdateRequest,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> ConversationAnalysisFindingResponse:
+    return analysis_service.review_analysis_finding_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        finding_id=finding_id,
+        payload=payload,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.get(
+    "/recordings/{recording_id}/transcript/corrections",
+    response_model=list[TranscriptCorrectionResponse],
+)
+def list_transcript_corrections(
+    recording_id: uuid.UUID,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[TranscriptCorrectionResponse]:
+    return analysis_service.list_transcript_corrections_for_admin(
+        db, admin_user=admin_user, recording_id=recording_id
+    )
+
+
+@router.post(
+    "/recordings/{recording_id}/transcript/corrections",
+    response_model=TranscriptCorrectionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_transcript_correction(
+    recording_id: uuid.UUID,
+    payload: TranscriptCorrectionCreateRequest,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> TranscriptCorrectionResponse:
+    return analysis_service.add_transcript_correction_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        payload=payload,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
     )
