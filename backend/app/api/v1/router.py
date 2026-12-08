@@ -12,6 +12,7 @@ from app.api.v1.endpoints.health import router as health_router
 from app.api.v1.endpoints.leads import router as leads_router
 from app.api.v1.endpoints.projects import router as projects_router
 from app.api.v1.endpoints.properties import router as properties_router
+from app.api.v1.endpoints.transcription import router as transcription_router
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(health_router)
@@ -24,5 +25,6 @@ api_v1_router.include_router(leads_router)
 api_v1_router.include_router(construction_router)
 api_v1_router.include_router(bookings_router)
 api_v1_router.include_router(calling_router)
+api_v1_router.include_router(transcription_router)
 api_v1_router.include_router(dashboard_router)
 api_v1_router.include_router(audit_logs_router)

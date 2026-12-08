@@ -66,6 +66,23 @@ class Settings(BaseSettings):
     recording_retention_days: int = 180
     recording_download_max_retries: int = 3
 
+    # Phase 6.1: Local AI Audio Transcription Engine (Faster-Whisper on CPU)
+    ai_transcription_enabled: bool = True
+    whisper_model: str = "small"
+    whisper_device: str = "cpu"
+    whisper_compute_type: str = "int8"
+    whisper_cpu_threads: int = 4
+    whisper_language: str = "auto"
+    whisper_vad_filter: bool = True
+    whisper_word_timestamps: bool = False
+    whisper_model_cache_dir: str = str(BACKEND_ROOT / "storage" / "whisper_models")
+    transcription_worker_concurrency: int = 1
+    transcription_poll_interval_seconds: float = 2.0
+    transcription_stale_job_timeout_seconds: int = 900
+    transcription_max_retries: int = 3
+    max_audio_upload_mb: int = 100
+    max_audio_duration_minutes: int = 60
+
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_ROOT / ".env"),
         env_file_encoding="utf-8",

@@ -7,9 +7,67 @@ import uuid
 from abc import ABC, abstractmethod
 from pathlib import Path
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, Response, status
 
 from app.core.config import Settings
+
+import re
+
+RANGE_HEADER_RE = re.compile(r"^bytes=(\d+)-(\d*)$")
+
+
+def build_audio_range_response(
+    *,
+    content: bytes,
+    media_type: str,
+    filename: str,
+    request: Request,
+) -> Response:
+    """Serve private audio bytes with HTTP 206 byte-range seeking support."""
+    total_len = len(content)
+    safe_name = "".join(ch for ch in filename if ch.isalnum() or ch in ("_", "-", ".")) or "audio.bin"
+    base_headers = {
+        "Accept-Ranges": "bytes",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+        "Content-Disposition": f'inline; filename="{safe_name}"',
+    }
+
+    range_header = request.headers.get("range", "").strip().lower()
+    if range_header:
+        match = RANGE_HEADER_RE.match(range_header)
+        if not match:
+            raise HTTPException(
+                status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE,
+                detail="Malformed Range header.",
+                headers={"Content-Range": f"bytes */{total_len}"},
+            )
+        start = int(match.group(1))
+        end = int(match.group(2)) if match.group(2) else total_len - 1
+        end = min(end, total_len - 1)
+        if start >= total_len or start > end:
+            raise HTTPException(
+                status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE,
+                detail="Requested audio byte range not satisfiable.",
+                headers={"Content-Range": f"bytes */{total_len}"},
+            )
+        chunk = content[start : end + 1]
+        return Response(
+            content=chunk,
+            status_code=status.HTTP_206_PARTIAL_CONTENT,
+            media_type=media_type,
+            headers={
+                **base_headers,
+                "Content-Range": f"bytes {start}-{end}/{total_len}",
+                "Content-Length": str(len(chunk)),
+            },
+        )
+
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={**base_headers, "Content-Length": str(total_len)},
+    )
 
 MIME_EXTENSIONS: dict[str, str] = {
     "image/jpeg": "jpg",
@@ -42,7 +100,7 @@ def validate_and_sniff_audio(
         )
     if size_bytes > max_size_bytes:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"Call recording exceeds maximum allowed size of {max_size_bytes} bytes.",
         )
 
@@ -100,7 +158,7 @@ def validate_and_sniff_image(
         )
     if size_bytes > settings.max_upload_size_bytes:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=(
                 f"File exceeds maximum allowed size of "
                 f"{settings.max_upload_size_bytes} bytes."

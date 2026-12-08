@@ -9,6 +9,7 @@ import type {
   MilestoneStatus,
   ProjectStatus,
   RecordingStatus,
+  TranscriptionJobStatus,
 } from '../types/api'
 
 export type BadgeTone = 'success' | 'warning' | 'error' | 'primary' | 'navy' | 'neutral'
@@ -249,4 +250,28 @@ export function formatBytes(bytes: number | null | undefined): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+export const TRANSCRIPTION_JOB_STATUS_META: Record<
+  TranscriptionJobStatus | 'UNPROCESSED',
+  { label: string; tone: BadgeTone }
+> = {
+  QUEUED: { label: 'Queued', tone: 'primary' },
+  PROCESSING: { label: 'Processing', tone: 'warning' },
+  COMPLETED: { label: 'Completed', tone: 'success' },
+  FAILED: { label: 'Failed', tone: 'error' },
+  UNPROCESSED: { label: 'Unprocessed', tone: 'neutral' },
+}
+
+const LANGUAGE_LABELS: Record<string, string> = {
+  en: 'English (en)',
+  hi: 'Hindi (hi)',
+  mr: 'Marathi (mr)',
+  auto: 'Auto-Detect',
+}
+
+export function formatLanguageLabel(code: string | null | undefined): string {
+  if (!code) return 'Auto / Unknown'
+  const clean = code.trim().toLowerCase()
+  return LANGUAGE_LABELS[clean] || clean.toUpperCase()
 }

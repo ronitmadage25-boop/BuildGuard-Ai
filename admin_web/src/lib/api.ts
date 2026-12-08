@@ -4,6 +4,8 @@ import type {
   ActivationTokenValidateResponse,
   AdminDashboardSummary,
   ApprovalStatus,
+  AudioRecordingDetailItem,
+  AudioRecordingItem,
   AuditLogItem,
   AuthenticatedUser,
   AvailabilityStatus,
@@ -55,6 +57,11 @@ import type {
   ReadinessResponse,
   SalespersonStatsSummary,
   TokenResponse,
+  TranscriptExportFormat,
+  TranscriptionJobItem,
+  TranscriptionOverviewResponse,
+  TranscriptionResultItem,
+  TranscriptionSegmentItem,
   WingItem,
 } from '../types/api'
 
@@ -438,6 +445,25 @@ function uploadMultipartWithProgress<T>(
   onProgress?: (percent: number) => void,
   retryOnUnauthorized = true,
 ): Promise<T> {
+  const buildFormData = () => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return fd
+  }
+  return uploadFormDataWithProgress<T>(
+    path,
+    buildFormData,
+    onProgress,
+    retryOnUnauthorized,
+  )
+}
+
+function uploadFormDataWithProgress<T>(
+  path: string,
+  buildFormData: () => FormData,
+  onProgress?: (percent: number) => void,
+  retryOnUnauthorized = true,
+): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', `${API_BASE_URL}${path}`)
@@ -455,9 +481,9 @@ function uploadMultipartWithProgress<T>(
         try {
           const refreshed = await refreshWebSession()
           if (refreshed) {
-            const retried = await uploadMultipartWithProgress<T>(
+            const retried = await uploadFormDataWithProgress<T>(
               path,
-              file,
+              buildFormData,
               onProgress,
               false,
             )
@@ -476,7 +502,7 @@ function uploadMultipartWithProgress<T>(
         try {
           resolve(JSON.parse(xhr.responseText) as T)
         } catch {
-          reject(new ApiError(500, 'Invalid JSON response from media upload.'))
+          reject(new ApiError(500, 'Invalid JSON response from server upload.'))
         }
         return
       }
@@ -492,11 +518,50 @@ function uploadMultipartWithProgress<T>(
       }
       reject(new ApiError(xhr.status, message))
     }
-    xhr.onerror = () => reject(new ApiError(503, 'Network error during photo upload.'))
-    const formData = new FormData()
-    formData.append('file', file)
-    xhr.send(formData)
+    xhr.onerror = () => reject(new ApiError(503, 'Network error during file upload.'))
+    xhr.send(buildFormData())
   })
+}
+
+async function downloadAuthorizedFile(
+  path: string,
+  fallbackFilename: string,
+  retryOnUnauthorized = true,
+): Promise<void> {
+  const headers: Record<string, string> = {}
+  if (inMemoryAccessToken) {
+    headers.Authorization = `Bearer ${inMemoryAccessToken}`
+  }
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'GET',
+    credentials: 'include',
+    headers,
+  })
+  if (response.status === 401 && retryOnUnauthorized) {
+    const refreshed = await refreshWebSession()
+    if (refreshed) {
+      return downloadAuthorizedFile(path, fallbackFilename, false)
+    }
+    inMemoryAccessToken = null
+    sessionExpiredHandler?.('Your session has expired. Please sign in again.')
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, await parseErrorMessage(response))
+  }
+
+  const disposition = response.headers.get('Content-Disposition') || ''
+  const match = disposition.match(/filename="?([^";]+)"?/i)
+  const resolvedName = match?.[1] || fallbackFilename
+
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = resolvedName
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export const projectsApi = {
@@ -1193,6 +1258,147 @@ export const callingApi = {
     return apiRequest<{ purged_count: number; checked_before: string }>(
       '/api/v1/calling/recordings/purge-expired',
       { method: 'POST' },
+    )
+  },
+}
+
+export const transcriptionApi = {
+  getOverview(): Promise<TranscriptionOverviewResponse> {
+    return apiRequest<TranscriptionOverviewResponse>('/api/v1/ai/transcription/overview', {
+      method: 'GET',
+    })
+  },
+
+  uploadRecording(
+    payload: {
+      file: File
+      title: string
+      consentConfirmed: boolean
+      customerId?: string
+      employeeId?: string
+      recordedAt?: string
+      notes?: string
+      startTranscription?: boolean
+      requestedLanguage?: string
+    },
+    onProgress?: (percent: number) => void,
+  ): Promise<AudioRecordingDetailItem> {
+    const buildFormData = () => {
+      const fd = new FormData()
+      fd.append('file', payload.file)
+      fd.append('title', payload.title.trim())
+      fd.append('consent_confirmed', String(payload.consentConfirmed))
+      if (payload.customerId) fd.append('customer_id', payload.customerId)
+      if (payload.employeeId) fd.append('employee_id', payload.employeeId)
+      if (payload.recordedAt) fd.append('recorded_at', payload.recordedAt)
+      if (payload.notes?.trim()) fd.append('notes', payload.notes.trim())
+      fd.append('start_transcription', String(payload.startTranscription ?? true))
+      fd.append('requested_language', payload.requestedLanguage?.trim() || 'auto')
+      return fd
+    }
+    return uploadFormDataWithProgress<AudioRecordingDetailItem>(
+      '/api/v1/ai/transcription/recordings',
+      buildFormData,
+      onProgress,
+    )
+  },
+
+  listRecordings(params?: {
+    search?: string
+    job_status?: string
+    language?: string
+    source_type?: string
+    include_deleted?: boolean
+    page?: number
+    page_size?: number
+  }): Promise<PaginatedResponse<AudioRecordingItem>> {
+    const qs = buildQuery({
+      search: params?.search,
+      job_status: params?.job_status,
+      language: params?.language,
+      source_type: params?.source_type,
+      include_deleted: params?.include_deleted,
+      page: params?.page ?? 1,
+      page_size: params?.page_size ?? 15,
+    })
+    return apiRequest<PaginatedResponse<AudioRecordingItem>>(
+      `/api/v1/ai/transcription/recordings${qs}`,
+      { method: 'GET' },
+    )
+  },
+
+  getRecording(recordingId: string): Promise<AudioRecordingDetailItem> {
+    return apiRequest<AudioRecordingDetailItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}`,
+      { method: 'GET' },
+    )
+  },
+
+  fetchAudioStreamObjectUrl(recordingId: string): Promise<string> {
+    return fetchAuthorizedBlobUrl(`/api/v1/ai/transcription/recordings/${recordingId}/stream`)
+  },
+
+  deleteRecording(recordingId: string, reason?: string): Promise<AudioRecordingItem> {
+    return apiRequest<AudioRecordingItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}`,
+      {
+        method: 'DELETE',
+        body: JSON.stringify({
+          reason: reason?.trim() || 'Administrator manual deletion',
+        }),
+      },
+    )
+  },
+
+  startTranscriptionJob(
+    recordingId: string,
+    requestedLanguage = 'auto',
+  ): Promise<TranscriptionJobItem> {
+    return apiRequest<TranscriptionJobItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/jobs`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ requested_language: requestedLanguage }),
+      },
+    )
+  },
+
+  getJobStatus(jobId: string): Promise<TranscriptionJobItem> {
+    return apiRequest<TranscriptionJobItem>(`/api/v1/ai/transcription/jobs/${jobId}`, {
+      method: 'GET',
+    })
+  },
+
+  retryJob(jobId: string): Promise<TranscriptionJobItem> {
+    return apiRequest<TranscriptionJobItem>(`/api/v1/ai/transcription/jobs/${jobId}/retry`, {
+      method: 'POST',
+    })
+  },
+
+  getTranscript(recordingId: string, search?: string): Promise<TranscriptionResultItem> {
+    const qs = buildQuery({ search: search?.trim() || undefined })
+    return apiRequest<TranscriptionResultItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/transcript${qs}`,
+      { method: 'GET' },
+    )
+  },
+
+  getSegments(recordingId: string, search?: string): Promise<TranscriptionSegmentItem[]> {
+    const qs = buildQuery({ search: search?.trim() || undefined })
+    return apiRequest<TranscriptionSegmentItem[]>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/segments${qs}`,
+      { method: 'GET' },
+    )
+  },
+
+  downloadExport(
+    recordingId: string,
+    format: TranscriptExportFormat,
+    fallbackFilename?: string,
+  ): Promise<void> {
+    return downloadAuthorizedFile(
+      `/api/v1/ai/transcription/recordings/${recordingId}/export?format=${format}`,
+      fallbackFilename || `transcript_${recordingId}.${format}`,
     )
   },
 }

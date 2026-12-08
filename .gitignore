@@ -23,6 +23,8 @@ env/
 .coverage
 htmlcov/
 backend/storage/
+models_cache/
+*.safetensors
 
 # Node.js / Vite / React (admin_web)
 node_modules/

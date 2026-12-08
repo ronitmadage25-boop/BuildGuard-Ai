@@ -760,3 +760,123 @@ export interface CallingSummaryResponse {
   real_calls: number
   employee_breakdown: EmployeeCallingSummaryItem[]
 }
+
+// Phase 6.1: Local AI Audio Transcription Studio
+export type TranscriptionJobStatus = 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
+export type AudioRecordingStatus = 'AVAILABLE' | 'DELETED' | 'EXPIRED'
+export type AudioRecordingSourceType = 'MANUAL_UPLOAD' | 'EXOTEL_RECORDING'
+export type TranscriptExportFormat = 'txt' | 'srt' | 'vtt'
+
+export interface TranscriptionSegmentItem {
+  id: string
+  sequence_index: number
+  start_seconds: number
+  end_seconds: number
+  text: string
+  avg_logprob: number | null
+  no_speech_prob: number | null
+  compression_ratio: number | null
+  words_json: Array<{
+    start: number
+    end: number
+    word: string
+    probability: number
+  }> | null
+}
+
+export interface TranscriptionResultItem {
+  id: string
+  audio_recording_id: string
+  transcription_job_id: string
+  full_text: string
+  detected_language: string | null
+  language_probability: number | null
+  audio_duration_seconds: number
+  model_name: string
+  compute_type: string
+  processing_duration_seconds: number
+  vad_filter_used: boolean
+  segment_count: number
+  created_at: string
+  segments: TranscriptionSegmentItem[]
+}
+
+export interface TranscriptionJobItem {
+  id: string
+  company_id: string
+  audio_recording_id: string
+  requested_by_user_id: string | null
+  status: TranscriptionJobStatus
+  attempt_number: number
+  max_attempts: number
+  worker_id: string | null
+  model_name: string
+  device: string
+  compute_type: string
+  requested_language: string
+  error_message: string | null
+  queued_at: string
+  started_at: string | null
+  heartbeat_at: string | null
+  completed_at: string | null
+  processing_duration_seconds: number | null
+  created_at: string
+  updated_at: string
+}
+
+export interface AudioRecordingItem {
+  id: string
+  company_id: string
+  uploaded_by_user_id: string | null
+  uploaded_by_name: string | null
+  customer_id: string | null
+  customer_name: string | null
+  employee_id: string | null
+  employee_name: string | null
+  business_call_id: string | null
+  call_recording_id: string | null
+  title: string
+  source_type: AudioRecordingSourceType
+  notes: string | null
+  recorded_at: string | null
+  consent_confirmed: boolean
+  consent_confirmed_at: string | null
+  original_filename: string
+  mime_type: string
+  size_bytes: number
+  sha256_checksum: string
+  duration_seconds: number
+  sample_rate: number | null
+  channels: number | null
+  status: AudioRecordingStatus
+  retention_expires_at: string | null
+  deleted_at: string | null
+  deletion_reason: string | null
+  created_at: string
+  updated_at: string
+  latest_job: TranscriptionJobItem | null
+  detected_language: string | null
+  language_probability: number | null
+  processing_duration_seconds: number | null
+  segment_count: number | null
+}
+
+export interface AudioRecordingDetailItem extends AudioRecordingItem {
+  jobs: TranscriptionJobItem[]
+  latest_result: TranscriptionResultItem | null
+}
+
+export interface TranscriptionOverviewResponse {
+  ai_transcription_enabled: boolean
+  whisper_model: string
+  whisper_device: string
+  whisper_compute_type: string
+  total_recordings: number
+  available_recordings: number
+  queued_jobs: number
+  processing_jobs: number
+  completed_transcriptions: number
+  failed_jobs: number
+  total_processed_audio_seconds: number
+  languages_detected: string[]
+}

@@ -581,12 +581,12 @@ export function OverviewPage() {
               <div>
                 <div className="flex items-center gap-2">
                   <h4 className="text-sm font-bold text-[#0F172A]">
-                    AI Insights &amp; Fraud Alerts
+                    AI Transcription Studio
                   </h4>
-                  <Badge tone="warning">Phase 6 Planned</Badge>
+                  <Badge tone="primary">Phase 6.1</Badge>
                 </div>
                 <p className="mt-0.5 text-xs text-[#64748B]">
-                  Multilingual transcription and price-mismatch alerts planned for Phase 6.
+                  Local Faster-Whisper speech-to-text active; speaker separation &amp; price alerts upcoming.
                 </p>
               </div>
             </div>

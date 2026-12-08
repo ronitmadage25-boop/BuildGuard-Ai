@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import uuid
 from datetime import datetime
 from typing import Any
@@ -14,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.storage import build_audio_range_response
 from app.db.session import get_db
 from app.modules.calling import service
 from app.modules.calling.provider import WebhookAuthError
@@ -43,8 +43,6 @@ from app.modules.identity.dependencies import (
 from app.modules.identity.models import User
 
 router = APIRouter(prefix="/calling", tags=["calling"])
-
-RANGE_HEADER_RE = re.compile(r"^bytes=(\d+)-(\d*)$")
 
 
 def get_telephony_http_client() -> httpx.Client | None:
@@ -372,49 +370,11 @@ def stream_call_recording(
         ip_address=get_client_ip(request),
         user_agent=get_user_agent(request),
     )
-    total_len = len(content)
-    media_type = rec.mime_type or "audio/mpeg"
-    base_headers = {
-        "Accept-Ranges": "bytes",
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, no-store",
-        "Content-Disposition": f'inline; filename="recording_{call_id}"',
-    }
-
-    range_header = request.headers.get("range", "").strip().lower()
-    if range_header:
-        match = RANGE_HEADER_RE.match(range_header)
-        if not match:
-            raise HTTPException(
-                status_code=status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE,
-                detail="Malformed Range header.",
-                headers={"Content-Range": f"bytes */{total_len}"},
-            )
-        start = int(match.group(1))
-        end = int(match.group(2)) if match.group(2) else total_len - 1
-        end = min(end, total_len - 1)
-        if start >= total_len or start > end:
-            raise HTTPException(
-                status_code=status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE,
-                detail="Requested audio byte range not satisfiable.",
-                headers={"Content-Range": f"bytes */{total_len}"},
-            )
-        chunk = content[start : end + 1]
-        return Response(
-            content=chunk,
-            status_code=status.HTTP_206_PARTIAL_CONTENT,
-            media_type=media_type,
-            headers={
-                **base_headers,
-                "Content-Range": f"bytes {start}-{end}/{total_len}",
-                "Content-Length": str(len(chunk)),
-            },
-        )
-
-    return Response(
+    return build_audio_range_response(
         content=content,
-        media_type=media_type,
-        headers={**base_headers, "Content-Length": str(total_len)},
+        media_type=rec.mime_type or "audio/mpeg",
+        filename=f"recording_{call_id}",
+        request=request,
     )
 
 

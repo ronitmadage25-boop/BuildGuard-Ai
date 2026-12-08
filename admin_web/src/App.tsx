@@ -1,4 +1,3 @@
-import { Sparkles } from 'lucide-react'
 import { MotionConfig } from 'motion/react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 
@@ -7,6 +6,7 @@ import { AuthProvider } from './context/AuthContext'
 import { useAuth } from './context/useAuth'
 import { DashboardLayout } from './layouts/DashboardLayout'
 import { ActivateAccountPage } from './pages/ActivateAccountPage'
+import { AiInsightsPage } from './pages/AiInsightsPage'
 import { BookingsPage } from './pages/BookingsPage'
 import { CallingSettingsPage } from './pages/CallingSettingsPage'
 import { CallsPage } from './pages/CallsPage'
@@ -15,7 +15,6 @@ import { EmployeesPage } from './pages/EmployeesPage'
 import { InventoryPage } from './pages/InventoryPage'
 import { LeadsPage } from './pages/LeadsPage'
 import { LoginPage } from './pages/LoginPage'
-import { ModulePlaceholderPage } from './pages/ModulePlaceholderPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { ProjectDetailPage } from './pages/ProjectDetailPage'
 import { ProjectsPage } from './pages/ProjectsPage'
@@ -88,21 +87,7 @@ export function App() {
             <Route path="/customers" element={<LeadsPage />} />
             <Route path="/calls" element={<CallsPage />} />
             <Route path="/calling-settings" element={<CallingSettingsPage />} />
-            <Route
-              path="/ai-insights"
-              element={
-                <ModulePlaceholderPage
-                  title="AI Insights"
-                  phase="Phase 6"
-                  summary="Hindi, Marathi, and English transcripts and human-reviewed price alerts."
-                  icon={<Sparkles className="h-5 w-5" />}
-                  capabilities={[
-                    'Speaker-attributed multilingual transcripts and conversation summaries',
-                    'Potential price mismatch alerts with mandatory Admin audio review',
-                  ]}
-                />
-              }
-            />
+            <Route path="/ai-insights" element={<AiInsightsPage />} />
             <Route path="/construction" element={<ConstructionPage />} />
             <Route path="/bookings" element={<BookingsPage />} />
             <Route path="/reports" element={<ReportsPage />} />

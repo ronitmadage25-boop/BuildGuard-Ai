@@ -33,6 +33,12 @@ from app.modules.inventory.models import (
     PropertyPriceHistory,
     PropertyUnit,
 )
+from app.modules.transcription.models import (
+    AudioRecording,
+    TranscriptionJob,
+    TranscriptionResult,
+    TranscriptionSegment,
+)
 
 __all__ = [
     "Base",
@@ -62,4 +68,8 @@ __all__ = [
     "BusinessCall",
     "CallStatusEvent",
     "CallRecording",
+    "AudioRecording",
+    "TranscriptionJob",
+    "TranscriptionResult",
+    "TranscriptionSegment",
 ]
