@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/models/ai_models.dart';
 import '../../../core/models/auth_models.dart';
 import '../../../core/models/crm_models.dart';
 import '../../../core/network/api_client.dart';
@@ -31,6 +32,7 @@ class _AdminShellState extends State<AdminShell> {
   int _selectedIndex = 0;
 
   AdminDashboardSummary? _summary;
+  UnifiedIntelligenceOverviewMobile? _aiOverview;
   List<EmployeeItem>? _employees;
   bool _loading = true;
   String? _error;
@@ -51,10 +53,17 @@ class _AdminShellState extends State<AdminShell> {
         widget.authController.api.listEmployees(),
         widget.authController.api.getAdminDashboardSummary(),
       ]);
+      UnifiedIntelligenceOverviewMobile? aiOv;
+      try {
+        aiOv = await widget.authController.api.getAiIntelligenceOverview();
+      } catch (_) {
+        // Optional AI summary degrades cleanly without breaking CRM overview
+      }
       if (!mounted) return;
       setState(() {
         _employees = results[0] as List<EmployeeItem>;
         _summary = results[1] as AdminDashboardSummary;
+        _aiOverview = aiOv;
       });
     } on ApiException catch (err) {
       if (mounted) setState(() => _error = err.message);
@@ -92,12 +101,14 @@ class _AdminShellState extends State<AdminShell> {
     final user = widget.user;
     final api = widget.authController.api;
     final alertCount = (_summary?.pendingBookingApprovals ?? 0) +
-        (_summary?.overdueFollowUps ?? 0);
+        (_summary?.overdueFollowUps ?? 0) +
+        (_aiOverview?.unreadNotificationsCount ?? 0);
 
     final pages = [
       _AdminOverviewTab(
         user: user,
         summary: _summary,
+        aiOverview: _aiOverview,
         employees: _employees,
         loading: _loading,
         error: _error,
@@ -245,6 +256,7 @@ class _AdminOverviewTab extends StatelessWidget {
   const _AdminOverviewTab({
     required this.user,
     required this.summary,
+    this.aiOverview,
     required this.employees,
     required this.loading,
     required this.error,
@@ -255,6 +267,7 @@ class _AdminOverviewTab extends StatelessWidget {
 
   final AuthenticatedUser user;
   final AdminDashboardSummary? summary;
+  final UnifiedIntelligenceOverviewMobile? aiOverview;
   final List<EmployeeItem>? employees;
   final bool loading;
   final String? error;
@@ -616,6 +629,88 @@ class _AdminOverviewTab extends StatelessWidget {
                       ),
                     ],
                   ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            AppCard(
+              color: const Color(0xFFFFFBEB),
+              borderColor: const Color(0xFFFDE68A),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: AppColors.deepNavy,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.auto_awesome_outlined,
+                          size: 20,
+                          color: AppColors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'AI Intelligence Center',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryText,
+                              ),
+                            ),
+                            Text(
+                              'Call risk review & price audits',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.secondaryText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            onOpenMore(AdminMoreSection.aiCenter),
+                        child: const Text('Open'),
+                      ),
+                    ],
+                  ),
+                  if (aiOverview != null) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Awaiting: ${aiOverview!.awaitingAnalysisRecordings}',
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        Text(
+                          'Pending Reviews: ${aiOverview!.pendingReviews}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          'High: ${aiOverview!.highPriorityFindings} · Price: ${aiOverview!.priceDiscrepancyCount}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.error,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

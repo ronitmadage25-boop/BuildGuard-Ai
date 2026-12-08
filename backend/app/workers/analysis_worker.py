@@ -25,6 +25,9 @@ from app.modules.transcription.analysis_service import (
     recover_stale_analysis_jobs,
     update_analysis_job_heartbeat,
 )
+from app.modules.transcription.pipeline_service import (
+    recover_and_advance_stalled_pipelines,
+)
 from app.modules.transcription.price_verification_service import (
     claim_next_queued_price_verification_job,
     process_claimed_price_verification_job,
@@ -168,11 +171,13 @@ def main(argv: list[str] | None = None) -> int:
                     with session_factory() as rdb:
                         rec_cnt = recover_stale_analysis_jobs(rdb, settings=settings)
                         pv_rec_cnt = recover_stale_price_verification_jobs(rdb, settings=settings)
-                        if rec_cnt or pv_rec_cnt:
+                        pipe_adv = recover_and_advance_stalled_pipelines(rdb, settings=settings)
+                        if rec_cnt or pv_rec_cnt or pipe_adv:
                             logger.warning(
-                                "Recovered %d stale analysis / %d stale price-verification job(s).",
+                                "Recovered %d stale analysis / %d stale price-verification job(s) / %d stalled pipeline(s).",
                                 rec_cnt,
                                 pv_rec_cnt,
+                                pipe_adv,
                             )
                 except Exception:
                     logger.exception("Error while checking stale analysis jobs.")

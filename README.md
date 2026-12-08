@@ -15,13 +15,20 @@ BuildGuard AI is a production-oriented real estate CRM, property inventory manag
 
 ## Current Phase Status
 
-**Phase 2, Step 2 — Project Initialization**
-- Architecture docs completed in `docs/`.
-- Flutter baseline preserved in `mobile_app/`.
-- FastAPI backend initialized in `backend/` with `/api/v1/health`.
-- Admin Web Portal initialized in `admin_web/` displaying live backend connectivity status.
+**Phase 6.5 — Unified AI Intelligence Center, Automated Pipeline & Admin Mobile Integration**
+- Local AI pipeline: Faster-Whisper (`int8` CPU) transcription, Pyannote Community-1 speaker diarization, Ollama Qwen3 contextual analysis, and PostgreSQL-grounded property price verification.
+- Unified 8-stage pipeline orchestration, consolidated evidence reports (`TXT`/`JSON`/`CSV`/`HTML`/`PDF`), deduplicated admin notifications, and Admin Web + Admin Mobile AI Intelligence Center.
+- Telephony remains strictly in `MOCK` mode. See [`docs/12_authorized_recording_ingestion_contract.md`](docs/12_authorized_recording_ingestion_contract.md) for the provider-independent recording ingestion contract and Windows startup guide.
 
 ## Local Development Startup
+
+### Recommended Unified Startup (Windows PowerShell)
+
+Starts/verifies FastAPI (`:8000`), the 3 sequential local AI workers (`transcription`, `diarization`, `analysis`), and Admin Web (`:5173`) without duplicating already-running processes:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start_dev.ps1
+```
 
 ### Backend (FastAPI on port 8000)
 

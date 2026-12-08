@@ -1,4 +1,5 @@
 import type {
+  AdminNotificationItem,
   AnalysisCategory,
   AnalysisOverallPriority,
   ApprovalStatus,
@@ -10,6 +11,8 @@ import type {
   LeadPriority,
   LeadStatus,
   MilestoneStatus,
+  PipelineOverallStatus,
+  PipelineStageName,
   PriceFindingReviewStatus,
   PriceVerificationOutcome,
   ProjectStatus,
@@ -406,6 +409,44 @@ export const FINDING_REVIEW_STATUS_META: Record<
   FALSE_POSITIVE: { label: 'False Positive', tone: 'neutral' },
   INSUFFICIENT_EVIDENCE: { label: 'Insufficient Evidence', tone: 'neutral' },
   RESOLVED: { label: 'Resolved', tone: 'success' },
+}
+
+export const PIPELINE_STATUS_META: Record<
+  PipelineOverallStatus,
+  { label: string; tone: BadgeTone }
+> = {
+  NOT_STARTED: { label: 'Not Started', tone: 'neutral' },
+  QUEUED: { label: 'Queued', tone: 'warning' },
+  PROCESSING: { label: 'Processing', tone: 'primary' },
+  COMPLETED: { label: 'Completed', tone: 'success' },
+  COMPLETED_WITH_WARNINGS: { label: 'Completed w/ Warnings', tone: 'warning' },
+  NEEDS_ADMIN_INPUT: { label: 'Needs Admin Input', tone: 'warning' },
+  FAILED: { label: 'Failed', tone: 'error' },
+  CANCELLED: { label: 'Cancelled', tone: 'neutral' },
+}
+
+export const PIPELINE_STAGE_LABELS: Record<PipelineStageName, string> = {
+  AUDIO_VALIDATION: '1. Audio Validation',
+  TRANSCRIPTION: '2. Transcription (Whisper)',
+  SPEAKER_DIARIZATION: '3. Speaker Analysis (Pyannote)',
+  TRANSCRIPT_QUALITY: '4. Transcript Quality',
+  CONVERSATION_ANALYSIS: '5. Conversation Analysis (Qwen3)',
+  PROPERTY_MATCHING: '6. Property Matching',
+  PRICE_VERIFICATION: '7. Price Verification',
+  REPORT_GENERATION: '8. Unified Report',
+}
+
+export const NOTIFICATION_EVENT_LABELS: Record<
+  AdminNotificationItem['event_type'],
+  string
+> = {
+  AI_ANALYSIS_COMPLETED: 'AI Pipeline Completed',
+  HIGH_PRIORITY_FINDING: 'High-Priority Finding',
+  PRICE_DISCREPANCY_ALERT: 'Price Discrepancy Alert',
+  ADMIN_PROPERTY_CONFIRMATION_REQUIRED: 'Confirm Property Unit',
+  TRANSCRIPTION_QUALITY_WARNING: 'Transcript Quality Warning',
+  AI_PROCESSING_FAILURE: 'AI Processing Failure',
+  RECORDING_RETRIEVAL_FAILURE: 'Audio Validation Failure',
 }
 
 export const PRICE_OUTCOME_META: Record<

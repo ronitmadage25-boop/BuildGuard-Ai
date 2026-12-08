@@ -1223,6 +1223,17 @@ def process_claimed_diarization_job(
             company_id=job.company_id,
             reason="New Pyannote speaker diarization completed; re-run price verification.",
         )
+        from app.modules.transcription.pipeline_service import (
+            mark_pipelines_and_reports_stale_for_recording,
+            on_stage_job_transition,
+        )
+
+        mark_pipelines_and_reports_stale_for_recording(
+            db,
+            recording_id=rec.id,
+            company_id=job.company_id,
+            reason="New Pyannote speaker diarization completed; re-run AI pipeline or regenerate report.",
+        )
 
         record_audit_log(
             db,
@@ -1241,6 +1252,14 @@ def process_claimed_diarization_job(
             },
         )
         db.commit()
+        on_stage_job_transition(
+            db,
+            recording_id=rec.id,
+            stage_name="SPEAKER_DIARIZATION",
+            job_id=job.id,
+            job_status="COMPLETED",
+            settings=settings,
+        )
     except Exception as exc:
         db.rollback()
         err_msg = _sanitize_error_message(exc)
@@ -1267,6 +1286,19 @@ def process_claimed_diarization_job(
                 details={"error": err_msg[:200]},
             )
             db.commit()
+            from app.modules.transcription.pipeline_service import (
+                on_stage_job_transition,
+            )
+
+            on_stage_job_transition(
+                db,
+                recording_id=failed.audio_recording_id,
+                stage_name="SPEAKER_DIARIZATION",
+                job_id=failed.id,
+                job_status="FAILED",
+                error_message=err_msg,
+                settings=settings,
+            )
             db.refresh(failed)
             return failed
         raise

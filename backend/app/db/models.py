@@ -34,7 +34,11 @@ from app.modules.inventory.models import (
     PropertyUnit,
 )
 from app.modules.transcription.models import (
+    AdminNotification,
+    AiPipelineRun,
+    AiPipelineStage,
     AudioRecording,
+    CompanyAiPreferences,
     ConversationAnalysisFinding,
     ConversationAnalysisJob,
     ConversationAnalysisResult,
@@ -52,6 +56,7 @@ from app.modules.transcription.models import (
     TranscriptionJob,
     TranscriptionResult,
     TranscriptionSegment,
+    UnifiedAiReport,
 )
 
 __all__ = [
@@ -100,4 +105,9 @@ __all__ = [
     "PriceVerificationPropertyMatch",
     "ExtractedMonetaryStatement",
     "PriceVerificationFinding",
+    "AiPipelineRun",
+    "AiPipelineStage",
+    "UnifiedAiReport",
+    "AdminNotification",
+    "CompanyAiPreferences",
 ]

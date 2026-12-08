@@ -764,7 +764,10 @@ export interface CallingSummaryResponse {
 // Phase 6.1: Local AI Audio Transcription Studio
 export type TranscriptionJobStatus = 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
 export type AudioRecordingStatus = 'AVAILABLE' | 'DELETED' | 'EXPIRED'
-export type AudioRecordingSourceType = 'MANUAL_UPLOAD' | 'EXOTEL_RECORDING'
+export type AudioRecordingSourceType =
+  | 'MANUAL_UPLOAD'
+  | 'EXOTEL_RECORDING'
+  | 'AUTHORIZED_DEVICE_RECORDING'
 export type TranscriptExportFormat = 'txt' | 'srt' | 'vtt'
 
 export interface TranscriptionSegmentItem {
@@ -873,6 +876,11 @@ export interface AudioRecordingItem {
   price_verification_priority: AnalysisOverallPriority | null
   price_verification_is_stale: boolean
   price_discrepancy_count: number | null
+  pipeline_status?: PipelineOverallStatus
+  pipeline_completed_stages?: number
+  pipeline_total_stages?: number
+  latest_report_version?: number | null
+  ingestion_provider?: string | null
 }
 
 export interface AudioRecordingDetailItem extends AudioRecordingItem {
@@ -882,6 +890,8 @@ export interface AudioRecordingDetailItem extends AudioRecordingItem {
   latest_diarization_result: SpeakerDiarizationResultItem | null
   analysis_jobs: ConversationAnalysisJobItem[]
   latest_analysis_result: ConversationAnalysisResultItem | null
+  latest_pipeline_run?: AiPipelineRunItem | null
+  latest_report?: UnifiedAiReportItem | null
 }
 
 export interface TranscriptionOverviewResponse {
@@ -1480,4 +1490,293 @@ export interface RecordingPriceVerificationWorkspaceResponse {
   latest_job: PropertyPriceVerificationJobItem | null
   latest_result: PriceVerificationResultItem | null
   linked_analysis_findings: ConversationAnalysisFindingItem[]
+}
+
+// Phase 6.5: Unified Automated AI Pipeline, Intelligence Center, Reports & Notifications
+export type PipelineOverallStatus =
+  | 'NOT_STARTED'
+  | 'QUEUED'
+  | 'PROCESSING'
+  | 'COMPLETED'
+  | 'COMPLETED_WITH_WARNINGS'
+  | 'NEEDS_ADMIN_INPUT'
+  | 'FAILED'
+  | 'CANCELLED'
+
+export type PipelineStageName =
+  | 'AUDIO_VALIDATION'
+  | 'TRANSCRIPTION'
+  | 'SPEAKER_DIARIZATION'
+  | 'TRANSCRIPT_QUALITY'
+  | 'CONVERSATION_ANALYSIS'
+  | 'PROPERTY_MATCHING'
+  | 'PRICE_VERIFICATION'
+  | 'REPORT_GENERATION'
+
+export type PipelineStageStatus =
+  | 'PENDING'
+  | 'QUEUED'
+  | 'PROCESSING'
+  | 'COMPLETED'
+  | 'COMPLETED_WITH_WARNINGS'
+  | 'NEEDS_ADMIN_INPUT'
+  | 'REUSED_CACHED'
+  | 'SKIPPED'
+  | 'FAILED'
+  | 'CANCELLED'
+
+export type UnifiedFindingKind =
+  | 'ANALYSIS_CONCERN'
+  | 'PRICE_DISCREPANCY'
+  | 'TRANSCRIPT_QUALITY'
+  | 'ADDITIONAL_PARTICIPANT'
+
+export type NotificationEventType =
+  | 'AI_ANALYSIS_COMPLETED'
+  | 'HIGH_PRIORITY_FINDING'
+  | 'PRICE_DISCREPANCY_ALERT'
+  | 'ADMIN_PROPERTY_CONFIRMATION_REQUIRED'
+  | 'TRANSCRIPTION_QUALITY_WARNING'
+  | 'AI_PROCESSING_FAILURE'
+  | 'RECORDING_RETRIEVAL_FAILURE'
+
+export type UnifiedReportExportFormat = 'txt' | 'json' | 'csv' | 'html' | 'pdf'
+
+export interface PipelineStageItem {
+  id: string
+  stage_name: PipelineStageName
+  stage_order: number
+  status: PipelineStageStatus
+  depends_on_stages: string[]
+  related_job_id: string | null
+  related_job_type: string | null
+  input_revision_ref: string | null
+  output_revision_ref: string | null
+  reused_from_cache: boolean
+  retry_count: number
+  warning_message: string | null
+  error_message: string | null
+  started_at: string | null
+  completed_at: string | null
+  duration_seconds: number | null
+}
+
+export interface AiPipelineRunItem {
+  id: string
+  company_id: string
+  audio_recording_id: string
+  recording_title: string | null
+  requested_by_user_id: string | null
+  overall_status: PipelineOverallStatus
+  current_stage: string
+  completed_stages_count: number
+  total_stages_count: number
+  trigger_source: string
+  requested_language: string
+  force_recompute: boolean
+  retry_count: number
+  is_stale: boolean
+  stale_reason: string | null
+  error_stage: string | null
+  error_message: string | null
+  transcription_result_id: string | null
+  diarization_result_id: string | null
+  analysis_result_id: string | null
+  price_verification_result_id: string | null
+  unified_report_id: string | null
+  queued_at: string
+  started_at: string | null
+  completed_at: string | null
+  cancelled_at: string | null
+  total_duration_seconds: number | null
+  created_at: string
+  updated_at: string
+  stages: PipelineStageItem[]
+}
+
+export interface UnifiedAiReportItem {
+  id: string
+  company_id: string
+  audio_recording_id: string
+  pipeline_run_id: string | null
+  report_version: number
+  overall_status: string
+  transcription_result_id: string | null
+  diarization_result_id: string | null
+  analysis_result_id: string | null
+  price_verification_result_id: string | null
+  is_stale: boolean
+  stale_reason: string | null
+  generated_at: string
+  payload: Record<string, unknown>
+}
+
+export interface AdminNotificationItem {
+  id: string
+  company_id: string
+  audio_recording_id: string | null
+  pipeline_run_id: string | null
+  related_entity_type: string | null
+  related_entity_id: string | null
+  event_type: NotificationEventType
+  severity: 'INFO' | 'LOW' | 'MEDIUM' | 'HIGH'
+  title: string
+  message: string
+  is_read: boolean
+  read_by_user_id: string | null
+  read_at: string | null
+  deep_link_path: string | null
+  created_at: string
+}
+
+export interface PaginatedNotificationsResponse {
+  items: AdminNotificationItem[]
+  total: number
+  unread_count: number
+}
+
+export interface CompanyAiPreferencesItem {
+  company_id: string
+  auto_run_pipeline_on_manual_upload: boolean
+  auto_run_pipeline_on_authorized_ingestion: boolean
+  auto_generate_unified_report: boolean
+  auto_notify_on_completion: boolean
+  notify_only_high_priority_findings: boolean
+  max_active_pipelines_per_company: number
+  updated_at: string
+}
+
+export interface ChartCountItem {
+  label: string
+  count: number
+  key: string | null
+}
+
+export interface ChartDateSeriesPoint {
+  date: string
+  recordings_analyzed: number
+  price_discrepancies: number
+  policy_findings: number
+}
+
+export interface StageDurationStat {
+  stage_name: string
+  average_duration_seconds: number
+  sample_count: number
+}
+
+export interface EmployeeCallContextRow {
+  employee_id: string
+  employee_name: string
+  recorded_calls_count: number
+  pending_review_findings_count: number
+  confirmed_findings_count: number
+}
+
+export interface UnifiedIntelligenceOverviewResponse {
+  total_authorized_recordings: number
+  analyzed_recordings: number
+  awaiting_analysis_recordings: number
+  currently_processing_recordings: number
+  completed_ai_reports: number
+  needs_admin_input_recordings: number
+  failed_pipeline_recordings: number
+  quality_warning_recordings: number
+  total_policy_concerns: number
+  high_priority_findings: number
+  pending_reviews: number
+  confirmed_policy_concerns: number
+  false_positive_findings: number
+  resolved_findings: number
+  price_discrepancy_count: number
+  verified_price_discrepancies: number
+  unverified_price_discrepancies: number
+  completed_stage_jobs: number
+  failed_stage_jobs: number
+  unread_notifications_count: number
+  analysis_volume_series: ChartDateSeriesPoint[]
+  findings_by_category: ChartCountItem[]
+  review_status_distribution: ChartCountItem[]
+  confirmed_vs_dismissed: ChartCountItem[]
+  avg_duration_by_stage: StageDurationStat[]
+  quality_issues_breakdown: ChartCountItem[]
+  employee_context_counts: EmployeeCallContextRow[]
+  overview_disclaimer: string
+}
+
+export interface UnifiedFindingItem {
+  finding_uid: string
+  source_kind: UnifiedFindingKind
+  is_informational_indicator: boolean
+  recording_id: string
+  recording_title: string
+  recording_source_type: string
+  recorded_at: string | null
+  customer_id: string | null
+  customer_name: string | null
+  employee_id: string | null
+  employee_name: string | null
+  project_name: string | null
+  property_unit_label: string | null
+  entity_id: string
+  category: string
+  review_priority: 'LOW' | 'MEDIUM' | 'HIGH'
+  review_status: string
+  exact_quote: string | null
+  explanation: string
+  speaker_label: string | null
+  verified_speaker_role: string | null
+  speaker_attribution_status: string | null
+  start_seconds: number | null
+  end_seconds: number | null
+  quoted_amount_inr: string | null
+  expected_amount_inr: string | null
+  unexplained_difference_inr: string | null
+  admin_review_notes: string | null
+  reviewed_by_user_id: string | null
+  reviewed_at: string | null
+  created_at: string
+}
+
+export interface PaginatedUnifiedFindingsResponse {
+  items: UnifiedFindingItem[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface ProcessingQueueResponse {
+  active_runs: AiPipelineRunItem[]
+  recent_runs: AiPipelineRunItem[]
+  queued_stage_jobs_count: number
+  processing_stage_jobs_count: number
+  failed_stage_jobs_count: number
+}
+
+export interface EngineAvailabilityStatus {
+  name: string
+  enabled: boolean
+  available: boolean
+  model_or_version: string
+  detail: string
+}
+
+export interface WorkerStatusSnapshot {
+  worker_kind: string
+  status: 'ACTIVE' | 'RECENT' | 'IDLE' | 'STALE_OR_OFFLINE'
+  last_heartbeat_at: string | null
+  queued_count: number
+  processing_count: number
+  failed_count: number
+}
+
+export interface AiSystemStatusResponse {
+  overall_health: 'HEALTHY' | 'DEGRADED'
+  engines: EngineAvailabilityStatus[]
+  workers: WorkerStatusSnapshot[]
+  total_queue_length: number
+  failed_jobs_total: number
+  last_successful_processing_at: string | null
+  preferences: CompanyAiPreferencesItem
+  security_posture_note: string
 }

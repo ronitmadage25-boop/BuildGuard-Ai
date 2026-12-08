@@ -32,6 +32,7 @@ from app.modules.transcription.engine import (
 from app.modules.transcription.models import (
     AudioRecording,
     ConversationAnalysisJob,
+    AiPipelineRun,
     ConversationAnalysisResult,
     PriceVerificationResult,
     PropertyPriceVerificationJob,
@@ -40,6 +41,7 @@ from app.modules.transcription.models import (
     TranscriptionJob,
     TranscriptionResult,
     TranscriptionSegment,
+    UnifiedAiReport,
 )
 from app.modules.transcription.analysis_service import (
     _evaluate_dynamic_staleness,
@@ -180,6 +182,8 @@ def _recording_to_summary(
     latest_analysis_res = rec.analysis_results[0] if rec.analysis_results else None
     latest_pv_job = rec.price_verification_jobs[0] if rec.price_verification_jobs else None
     latest_pv_res = rec.price_verification_results[0] if rec.price_verification_results else None
+    latest_pipe_run = rec.pipeline_runs[0] if rec.pipeline_runs else None
+    latest_rep = rec.unified_reports[0] if rec.unified_reports else None
     pv_disc_count: int | None = None
     if latest_pv_res is not None:
         pv_disc_count = sum(
@@ -261,6 +265,11 @@ def _recording_to_summary(
         if latest_pv_res is not None
         else False,
         price_discrepancy_count=pv_disc_count,
+        pipeline_status=latest_pipe_run.overall_status if latest_pipe_run else "NOT_STARTED",
+        pipeline_completed_stages=latest_pipe_run.completed_stages_count if latest_pipe_run else 0,
+        pipeline_total_stages=latest_pipe_run.total_stages_count if latest_pipe_run else 8,
+        latest_report_version=latest_rep.report_version if latest_rep else None,
+        ingestion_provider=rec.ingestion_provider,
     )
 
 
@@ -324,6 +333,7 @@ def upload_manual_audio_recording(
     recorded_at: datetime | None = None,
     notes: str | None = None,
     start_transcription: bool = True,
+    run_complete_pipeline: bool | None = None,
     requested_language: str = "auto",
     ip_address: str | None = None,
     user_agent: str | None = None,
@@ -399,8 +409,22 @@ def upload_manual_audio_recording(
         db.add(rec)
         db.flush()
 
+        from app.modules.transcription.pipeline_service import (
+            get_or_create_company_preferences,
+            start_complete_pipeline_for_recording,
+        )
+
+        prefs = get_or_create_company_preferences(
+            db, company_id=admin_user.company_id, settings=settings
+        )
+        should_run_full_pipeline = (
+            bool(run_complete_pipeline)
+            if run_complete_pipeline is not None
+            else bool(prefs.auto_run_pipeline_on_manual_upload)
+        )
+
         job: TranscriptionJob | None = None
-        if start_transcription:
+        if start_transcription and not should_run_full_pipeline:
             if not settings.ai_transcription_enabled:
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -431,6 +455,7 @@ def upload_manual_audio_recording(
                 "size_bytes": rec.size_bytes,
                 "duration_seconds": rec.duration_seconds,
                 "auto_queued_job_id": str(job.id) if job else None,
+                "run_complete_pipeline": should_run_full_pipeline,
             },
         )
         db.commit()
@@ -441,6 +466,20 @@ def upload_manual_audio_recording(
         except Exception:
             logger.exception("Failed to clean up audio object after DB rollback.")
         raise
+
+    if should_run_full_pipeline:
+        start_complete_pipeline_for_recording(
+            db,
+            admin_user=admin_user,
+            company_id=admin_user.company_id,
+            recording_id=rec.id,
+            requested_language=requested_language,
+            force_recompute=False,
+            trigger_source="AUTO_ON_UPLOAD" if run_complete_pipeline is None else "MANUAL_PIPELINE",
+            settings=settings,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
 
     return get_recording_detail_for_admin(db, admin_user=admin_user, recording_id=rec.id)
 
@@ -910,6 +949,10 @@ def list_audio_recordings_for_admin(
                 selectinload(AudioRecording.price_verification_results).selectinload(
                     PriceVerificationResult.findings
                 ),
+                selectinload(AudioRecording.pipeline_runs).selectinload(
+                    AiPipelineRun.stages
+                ),
+                selectinload(AudioRecording.unified_reports),
             )
             .order_by(AudioRecording.created_at.desc())
             .offset((page - 1) * page_size)
@@ -975,6 +1018,10 @@ def get_recording_detail_for_admin(
             selectinload(AudioRecording.price_verification_results).selectinload(
                 PriceVerificationResult.findings
             ),
+            selectinload(AudioRecording.pipeline_runs).selectinload(
+                AiPipelineRun.stages
+            ),
+            selectinload(AudioRecording.unified_reports),
         )
         .where(
             AudioRecording.id == recording_id,
@@ -1011,6 +1058,13 @@ def get_recording_detail_for_admin(
             latest_diar=latest_diar,
             corrections=list(rec.transcript_corrections),
         )
+    from app.modules.transcription.pipeline_service import (
+        pipeline_run_to_schema,
+        report_to_schema,
+    )
+
+    latest_pipe_run = rec.pipeline_runs[0] if rec.pipeline_runs else None
+    latest_rep = rec.unified_reports[0] if rec.unified_reports else None
     return AudioRecordingDetailResponse(
         **summary.model_dump(),
         jobs=[_job_to_schema(j) for j in rec.jobs],
@@ -1030,6 +1084,10 @@ def get_recording_detail_for_admin(
         )
         if latest_analysis
         else None,
+        latest_pipeline_run=pipeline_run_to_schema(latest_pipe_run, recording_title=rec.title)
+        if latest_pipe_run
+        else None,
+        latest_report=report_to_schema(latest_rep) if latest_rep else None,
     )
 
 
@@ -1166,6 +1224,9 @@ def delete_manual_recording_for_admin(
             selectinload(AudioRecording.transcript_corrections),
             selectinload(AudioRecording.price_verification_jobs),
             selectinload(AudioRecording.price_verification_results),
+            selectinload(AudioRecording.pipeline_runs),
+            selectinload(AudioRecording.unified_reports),
+            selectinload(AudioRecording.notifications),
         )
         .where(
             AudioRecording.id == recording_id,
@@ -1177,7 +1238,7 @@ def delete_manual_recording_for_admin(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Audio recording not found.",
         )
-    if rec.source_type != "MANUAL_UPLOAD":
+    if rec.source_type not in ("MANUAL_UPLOAD", "AUTHORIZED_DEVICE_RECORDING"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Linked business call recordings must be deleted via Calling governance endpoints.",
@@ -1217,6 +1278,14 @@ def delete_manual_recording_for_admin(
         db.delete(ares)
     for pvres in list(rec.price_verification_results):
         db.delete(pvres)
+    for rep in list(rec.unified_reports):
+        db.delete(rep)
+    for note in list(rec.notifications):
+        db.delete(note)
+    for prun in list(rec.pipeline_runs):
+        if prun.overall_status in ("QUEUED", "PROCESSING", "NEEDS_ADMIN_INPUT"):
+            prun.overall_status = "CANCELLED"
+            prun.cancelled_at = utc_now()
     for corr in list(rec.transcript_corrections):
         db.delete(corr)
     for job in list(rec.jobs):
@@ -1548,6 +1617,17 @@ def process_claimed_job(
             company_id=job.company_id,
             reason="New Whisper transcription generated; re-run price verification.",
         )
+        from app.modules.transcription.pipeline_service import (
+            mark_pipelines_and_reports_stale_for_recording,
+            on_stage_job_transition,
+        )
+
+        mark_pipelines_and_reports_stale_for_recording(
+            db,
+            recording_id=rec.id,
+            company_id=job.company_id,
+            reason="New Whisper transcription generated; re-run AI pipeline or regenerate report.",
+        )
 
         record_audit_log(
             db,
@@ -1565,6 +1645,14 @@ def process_claimed_job(
             },
         )
         db.commit()
+        on_stage_job_transition(
+            db,
+            recording_id=rec.id,
+            stage_name="TRANSCRIPTION",
+            job_id=job.id,
+            job_status="COMPLETED",
+            settings=settings,
+        )
     except Exception as exc:
         db.rollback()
         err_msg = _sanitize_error_message(exc)
@@ -1591,6 +1679,19 @@ def process_claimed_job(
                 details={"error": err_msg[:200]},
             )
             db.commit()
+            from app.modules.transcription.pipeline_service import (
+                on_stage_job_transition,
+            )
+
+            on_stage_job_transition(
+                db,
+                recording_id=failed_job.audio_recording_id,
+                stage_name="TRANSCRIPTION",
+                job_id=failed_job.id,
+                job_status="FAILED",
+                error_message=err_msg,
+                settings=settings,
+            )
             db.refresh(failed_job)
             return failed_job
         raise

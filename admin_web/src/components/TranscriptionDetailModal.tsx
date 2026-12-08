@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 
 import { ConversationAnalysisPanel } from './ConversationAnalysisPanel'
+import { PipelineReportPanel } from './PipelineReportPanel'
 import { PriceVerificationPanel } from './PriceVerificationPanel'
 import { SpeakerTimelinePanel } from './SpeakerTimelinePanel'
 import { Button } from './ui/Button'
@@ -45,6 +46,7 @@ import {
   getSpeakerColorStyle,
 } from '../lib/format'
 import type {
+  AiPipelineRunItem,
   AnalysisQualityWarning,
   AudioRecordingDetailItem,
   ConversationAnalysisFindingItem,
@@ -52,16 +54,29 @@ import type {
   RecordingPriceVerificationWorkspaceResponse,
   TranscriptCorrectionItem,
   TranscriptExportFormat,
+  UnifiedAiReportItem,
 } from '../types/api'
+
+type WorkspaceViewMode =
+  | 'speaker'
+  | 'segments'
+  | 'paragraph'
+  | 'analysis'
+  | 'price'
+  | 'pipeline'
 
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2]
 
 export function TranscriptionDetailModal({
   recordingId,
+  initialTab,
+  initialSeekSeconds,
   onClose,
   onUpdated,
 }: {
   recordingId: string | null
+  initialTab?: WorkspaceViewMode
+  initialSeekSeconds?: number | null
   onClose: () => void
   onUpdated?: () => void
 }) {
@@ -70,6 +85,8 @@ export function TranscriptionDetailModal({
     <TranscriptionDetailWorkspace
       key={recordingId}
       recordingId={recordingId}
+      initialTab={initialTab}
+      initialSeekSeconds={initialSeekSeconds}
       onClose={onClose}
       onUpdated={onUpdated}
     />
@@ -78,10 +95,14 @@ export function TranscriptionDetailModal({
 
 function TranscriptionDetailWorkspace({
   recordingId,
+  initialTab,
+  initialSeekSeconds,
   onClose,
   onUpdated,
 }: {
   recordingId: string
+  initialTab?: WorkspaceViewMode
+  initialSeekSeconds?: number | null
   onClose: () => void
   onUpdated?: () => void
 }) {
@@ -101,9 +122,10 @@ function TranscriptionDetailWorkspace({
   const [playbackRate, setPlaybackRate] = useState(1)
 
   const navigate = useNavigate()
-  const [viewMode, setViewMode] = useState<
-    'speaker' | 'segments' | 'paragraph' | 'analysis' | 'price'
-  >('speaker')
+  const [viewMode, setViewMode] = useState<WorkspaceViewMode>(initialTab ?? 'speaker')
+  const [pipelineRun, setPipelineRun] = useState<AiPipelineRunItem | null>(null)
+  const [unifiedReport, setUnifiedReport] = useState<UnifiedAiReportItem | null>(null)
+  const [pipelineRunningAction, setPipelineRunningAction] = useState(false)
   const [speakerFilter, setSpeakerFilter] = useState<string>('ALL')
   const [segmentQuery, setSegmentQuery] = useState('')
   const [copied, setCopied] = useState(false)
@@ -187,11 +209,15 @@ function TranscriptionDetailWorkspace({
         ])
         if (cancelled) return
         setDetail(rec)
+        setPipelineRun(rec.latest_pipeline_run ?? null)
+        setUnifiedReport(rec.latest_report ?? null)
         if (ws) setAnalysisWorkspace(ws)
         if (pw) setPriceWorkspace(pw)
         setError(null)
         setLoading(false)
-        if (!rec.latest_diarization_result) {
+        if (initialTab) {
+          setViewMode(initialTab)
+        } else if (!rec.latest_diarization_result) {
           setViewMode('segments')
         } else {
           setViewMode('speaker')
@@ -243,7 +269,7 @@ function TranscriptionDetailWorkspace({
         URL.revokeObjectURL(activeBlobUrl)
       }
     }
-  }, [recordingId, normalizedStream])
+  }, [recordingId, normalizedStream, initialTab])
 
   // Escape-to-close listener
   useEffect(() => {
@@ -260,8 +286,10 @@ function TranscriptionDetailWorkspace({
     analysisWorkspace?.status ?? detail?.latest_analysis_job?.status
   const activePriceStatus =
     priceWorkspace?.status ?? detail?.price_verification_status
+  const activePipelineStatus =
+    pipelineRun?.overall_status ?? detail?.latest_pipeline_run?.overall_status
 
-  // Live poll active transcription, diarization, analysis, OR price verification jobs every 2.5 seconds
+  // Live poll active transcription, diarization, analysis, price verification, OR unified pipeline every 2.5 seconds
   useEffect(() => {
     const txActive =
       activeTxStatus === 'QUEUED' || activeTxStatus === 'PROCESSING'
@@ -271,37 +299,46 @@ function TranscriptionDetailWorkspace({
       activeAnalysisStatus === 'QUEUED' || activeAnalysisStatus === 'PROCESSING'
     const priceActive =
       activePriceStatus === 'QUEUED' || activePriceStatus === 'PROCESSING'
-    if (!txActive && !diarActive && !analysisActive && !priceActive) return
+    const pipeActive =
+      activePipelineStatus === 'QUEUED' || activePipelineStatus === 'PROCESSING'
+    if (!txActive && !diarActive && !analysisActive && !priceActive && !pipeActive) return
 
     const timer = window.setInterval(async () => {
       try {
-        const [refreshed, ws, pw] = await Promise.all([
+        const [refreshed, ws, pw, pRun] = await Promise.all([
           transcriptionApi.getRecording(recordingId),
           transcriptionApi.getAnalysisWorkspace(recordingId).catch(() => null),
           transcriptionApi
             .getPriceVerificationWorkspace(recordingId)
             .catch(() => null),
+          transcriptionApi.getPipelineStatus(recordingId).catch(() => null),
         ])
         setDetail(refreshed)
+        setPipelineRun(pRun ?? refreshed.latest_pipeline_run ?? null)
+        if (refreshed.latest_report) setUnifiedReport(refreshed.latest_report)
         if (ws) setAnalysisWorkspace(ws)
         if (pw) setPriceWorkspace(pw)
         const nextTx = refreshed.latest_job?.status
         const nextDiar = refreshed.latest_diarization_job?.status
         const nextAnalysis = ws?.status ?? refreshed.latest_analysis_job?.status
         const nextPrice = pw?.status ?? refreshed.price_verification_status
+        const nextPipe = pRun?.overall_status ?? refreshed.latest_pipeline_run?.overall_status
         if (
           (txActive && (nextTx === 'COMPLETED' || nextTx === 'FAILED')) ||
           (diarActive && (nextDiar === 'COMPLETED' || nextDiar === 'FAILED')) ||
           (analysisActive &&
             (nextAnalysis === 'COMPLETED' || nextAnalysis === 'FAILED')) ||
           (priceActive &&
-            (nextPrice === 'COMPLETED' || nextPrice === 'FAILED'))
+            (nextPrice === 'COMPLETED' || nextPrice === 'FAILED')) ||
+          (pipeActive &&
+            nextPipe !== 'QUEUED' &&
+            nextPipe !== 'PROCESSING')
         ) {
-          if (refreshed.latest_diarization_result && diarActive) {
+          if (refreshed.latest_diarization_result && diarActive && !pipeActive) {
             setViewMode('speaker')
-          } else if (analysisActive && nextAnalysis === 'COMPLETED') {
+          } else if (analysisActive && nextAnalysis === 'COMPLETED' && !pipeActive) {
             setViewMode('analysis')
-          } else if (priceActive && nextPrice === 'COMPLETED') {
+          } else if (priceActive && nextPrice === 'COMPLETED' && !pipeActive) {
             setViewMode('price')
           }
           onUpdated?.()
@@ -318,6 +355,7 @@ function TranscriptionDetailWorkspace({
     activeDiarStatus,
     activeAnalysisStatus,
     activePriceStatus,
+    activePipelineStatus,
     onUpdated,
   ])
 
@@ -326,6 +364,30 @@ function TranscriptionDetailWorkspace({
       audioRef.current.playbackRate = playbackRate
     }
   }, [playbackRate, audioUrl])
+
+  async function handleRunCompletePipelineHeader() {
+    if (!detail) return
+    setPipelineRunningAction(true)
+    setError(null)
+    try {
+      const run = await transcriptionApi.runCompletePipeline(detail.id, {
+        requested_language: 'auto',
+        force_recompute: false,
+      })
+      setPipelineRun(run)
+      await loadDetail(detail.id, true)
+      await Promise.all([loadAnalysisWorkspace(detail.id), loadPriceWorkspace(detail.id)])
+      onUpdated?.()
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not run complete AI analysis.',
+      )
+    } finally {
+      setPipelineRunningAction(false)
+    }
+  }
 
   function togglePlayPause() {
     const el = audioRef.current
@@ -741,14 +803,32 @@ function TranscriptionDetailWorkspace({
             </h2>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {detail && detail.status === 'AVAILABLE' && (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                isLoading={pipelineRunningAction}
+                leftIcon={<Sparkles className="h-3.5 w-3.5" />}
+                onClick={() => void handleRunCompletePipelineHeader()}
+              >
+                {activePipelineStatus === 'QUEUED' || activePipelineStatus === 'PROCESSING'
+                  ? `Pipeline Running (${pipelineRun?.completed_stages_count ?? detail.pipeline_completed_stages ?? 0}/8)`
+                  : 'Run Complete AI Analysis'}
+              </Button>
+            )}
             {detail && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-                onClick={() => void loadDetail(detail.id)}
+                onClick={() => {
+                  void loadDetail(detail.id)
+                  void loadAnalysisWorkspace(detail.id)
+                  void loadPriceWorkspace(detail.id)
+                }}
                 disabled={loading}
               >
                 Refresh
@@ -841,6 +921,10 @@ function TranscriptionDetailWorkspace({
                         onLoadedMetadata={(e) => {
                           const d = e.currentTarget.duration
                           if (Number.isFinite(d) && d > 0) setMediaDuration(d)
+                          if (initialSeekSeconds && initialSeekSeconds > 0) {
+                            e.currentTarget.currentTime = initialSeekSeconds
+                            setCurrentTime(initialSeekSeconds)
+                          }
                         }}
                         className="hidden"
                       />
@@ -1355,13 +1439,15 @@ function TranscriptionDetailWorkspace({
                       <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
                       <FileText className="h-4 w-4 text-[#2563EB]" />
                       <span>
-                        {viewMode === 'price'
-                          ? 'Database-Grounded Price Verification'
-                          : viewMode === 'analysis'
-                            ? 'Contextual Risk & Evidence Studio'
-                            : viewMode === 'speaker' && latestDiarization
-                              ? 'Speaker-Wise Transcript'
-                              : 'Transcript'}
+                        {viewMode === 'pipeline'
+                          ? 'Automated Pipeline, Unified Report & Audit History'
+                          : viewMode === 'price'
+                            ? 'Database-Grounded Price Verification'
+                            : viewMode === 'analysis'
+                              ? 'Contextual Risk & Evidence Studio'
+                              : viewMode === 'speaker' && latestDiarization
+                                ? 'Speaker-Wise Transcript'
+                                : 'Transcript'}
                       </span>
                     </div>
                     {latestResult?.detected_language && (
@@ -1492,6 +1578,17 @@ function TranscriptionDetailWorkspace({
                         >
                           Price Verification
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('pipeline')}
+                          className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                            viewMode === 'pipeline'
+                              ? 'bg-[#0B1F3A] text-white'
+                              : 'text-[#64748B] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          Pipeline &amp; Report
+                        </button>
                       </div>
                     </div>
 
@@ -1551,7 +1648,27 @@ function TranscriptionDetailWorkspace({
 
                 {/* Transcript, Analysis & Price Verification Content Container */}
                 <div className="flex-1 overflow-y-auto p-4 max-h-[760px]">
-                  {viewMode === 'price' ? (
+                  {viewMode === 'pipeline' ? (
+                    <PipelineReportPanel
+                      detail={detail}
+                      pipelineRun={pipelineRun}
+                      report={unifiedReport}
+                      onPipelineChanged={() => {
+                        void loadDetail(detail.id, true)
+                        void loadAnalysisWorkspace(detail.id)
+                        void loadPriceWorkspace(detail.id)
+                        void transcriptionApi
+                          .getPipelineStatus(detail.id)
+                          .then((r) => setPipelineRun(r))
+                          .catch(() => null)
+                        void transcriptionApi
+                          .getUnifiedReport(detail.id)
+                          .then((rp) => setUnifiedReport(rp))
+                          .catch(() => null)
+                        onUpdated?.()
+                      }}
+                    />
+                  ) : viewMode === 'price' ? (
                     <PriceVerificationPanel
                       recordingId={detail.id}
                       workspace={priceWorkspace}

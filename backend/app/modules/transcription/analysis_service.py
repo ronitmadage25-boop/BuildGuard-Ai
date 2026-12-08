@@ -341,6 +341,16 @@ def add_transcript_correction_for_admin(
         company_id=admin_user.company_id,
         reason="Verified transcript correction added; re-run price verification.",
     )
+    from app.modules.transcription.pipeline_service import (
+        mark_pipelines_and_reports_stale_for_recording,
+    )
+
+    mark_pipelines_and_reports_stale_for_recording(
+        db,
+        recording_id=recording_id,
+        company_id=admin_user.company_id,
+        reason="Verified transcript correction added; re-run AI pipeline or regenerate report.",
+    )
     record_audit_log(
         db,
         action="AI_TRANSCRIPT_CORRECTION_ADDED",
@@ -1114,6 +1124,17 @@ def process_claimed_analysis_job(
             company_id=job.company_id,
             reason="New Phase 6.3 contextual analysis completed; re-run price verification.",
         )
+        from app.modules.transcription.pipeline_service import (
+            mark_pipelines_and_reports_stale_for_recording,
+            on_stage_job_transition,
+        )
+
+        mark_pipelines_and_reports_stale_for_recording(
+            db,
+            recording_id=rec.id,
+            company_id=job.company_id,
+            reason="New contextual conversation analysis completed; re-run price verification/report.",
+        )
 
         record_audit_log(
             db,
@@ -1133,6 +1154,14 @@ def process_claimed_analysis_job(
             },
         )
         db.commit()
+        on_stage_job_transition(
+            db,
+            recording_id=rec.id,
+            stage_name="CONVERSATION_ANALYSIS",
+            job_id=job.id,
+            job_status="COMPLETED",
+            settings=settings,
+        )
     except Exception as exc:
         db.rollback()
         err_msg = _sanitize_error_message(exc)
@@ -1159,6 +1188,19 @@ def process_claimed_analysis_job(
                 details={"error": err_msg[:200]},
             )
             db.commit()
+            from app.modules.transcription.pipeline_service import (
+                on_stage_job_transition,
+            )
+
+            on_stage_job_transition(
+                db,
+                recording_id=failed.audio_recording_id,
+                stage_name="CONVERSATION_ANALYSIS",
+                job_id=failed.id,
+                job_status="FAILED",
+                error_message=err_msg,
+                settings=settings,
+            )
             db.refresh(failed)
             return failed
         raise

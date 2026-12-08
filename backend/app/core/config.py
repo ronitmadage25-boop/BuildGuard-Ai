@@ -124,6 +124,12 @@ class Settings(BaseSettings):
     price_verification_enabled: bool = True
     price_variance_review_threshold_percent: float = 0.5
 
+    # Phase 6.5: Unified Automated AI Pipeline, Ingestion & Intelligence Center
+    ai_pipeline_enabled: bool = True
+    ai_pipeline_max_concurrent_runs: int = 1
+    ai_default_auto_pipeline_on_manual_upload: bool = False
+    ai_default_auto_pipeline_on_authorized_ingestion: bool = True
+
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_ROOT / ".env"),
         env_file_encoding="utf-8",

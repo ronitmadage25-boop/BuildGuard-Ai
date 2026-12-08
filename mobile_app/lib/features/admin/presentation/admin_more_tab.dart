@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config/app_config.dart';
+import '../../../core/models/ai_models.dart';
 import '../../../core/models/auth_models.dart';
 import '../../../core/models/crm_models.dart';
 import '../../../core/network/api_client.dart';
@@ -13,6 +14,7 @@ import '../../../shared/widgets/project_showcase_media.dart';
 import '../../../shared/widgets/protected_network_image.dart';
 import '../../auth/auth_controller.dart';
 import '../../calling/presentation/admin_calling_screens.dart';
+import 'admin_ai_center_screen.dart';
 
 enum AdminMoreSection {
   employees,
@@ -20,6 +22,7 @@ enum AdminMoreSection {
   construction,
   calls,
   callingSettings,
+  aiCenter,
   alerts,
   profile,
 }
@@ -34,12 +37,21 @@ Future<void> openAdminMoreDestination(
   String? employeeError,
   required Future<void> Function() onRefreshEmployees,
 }) {
+  if (section == AdminMoreSection.aiCenter) {
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => AdminAiCenterScreen(api: authController.api),
+      ),
+    );
+  }
+
   final title = switch (section) {
     AdminMoreSection.employees => 'Employees',
     AdminMoreSection.projects => 'Projects',
     AdminMoreSection.construction => 'Construction Progress',
     AdminMoreSection.calls => 'Calls and Recordings',
     AdminMoreSection.callingSettings => 'Calling Settings',
+    AdminMoreSection.aiCenter => 'AI Intelligence Center',
     AdminMoreSection.alerts => 'Notifications and Alerts',
     AdminMoreSection.profile => 'Profile and Settings',
   };
@@ -61,6 +73,7 @@ Future<void> openAdminMoreDestination(
       AdminCallsDashboardScreen(api: authController.api),
     AdminMoreSection.callingSettings =>
       AdminCallingSettingsScreen(api: authController.api),
+    AdminMoreSection.aiCenter => AdminAiCenterScreen(api: authController.api),
     AdminMoreSection.alerts => _AdminAlertsSection(api: authController.api),
     AdminMoreSection.profile => ProfileTabView(
         user: user,
@@ -177,9 +190,17 @@ class AdminMoreTab extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         MoreMenuTile(
+          icon: Icons.auto_awesome_outlined,
+          title: 'AI Intelligence Center',
+          description:
+              'Automated AI recordings, findings review, price verification & health',
+          onTap: () => _open(context, AdminMoreSection.aiCenter),
+        ),
+        const SizedBox(height: 10),
+        MoreMenuTile(
           icon: Icons.notifications_active_outlined,
           title: 'Notifications and Alerts',
-          description: 'Review price variance alerts and integrity flags',
+          description: 'AI conversation alerts, price variance & integrity flags',
           onTap: () => _open(context, AdminMoreSection.alerts),
         ),
         const SizedBox(height: 10),
@@ -1074,6 +1095,7 @@ class _AdminAlertsSection extends StatefulWidget {
 
 class _AdminAlertsSectionState extends State<_AdminAlertsSection> {
   List<BookingItem> _priceExceptions = const [];
+  List<AdminNotificationMobile> _aiNotifications = const [];
   AdminDashboardSummary? _summary;
   bool _loading = true;
   String? _error;
@@ -1094,12 +1116,20 @@ class _AdminAlertsSectionState extends State<_AdminAlertsSection> {
         widget.api.getAdminDashboardSummary(),
         widget.api.listBookings(status: 'PENDING_APPROVAL', pageSize: 50),
       ]);
+      List<AdminNotificationMobile> aiNotes = const [];
+      try {
+        final noteRes = await widget.api.listAiNotifications(limit: 20);
+        aiNotes = noteRes.items;
+      } catch (_) {
+        // Non-blocking fallback when testing non-AI flows
+      }
       if (!mounted) return;
       final summary = results[0] as AdminDashboardSummary;
       final pending = (results[1] as PaginatedList<BookingItem>).items;
       setState(() {
         _summary = summary;
         _priceExceptions = pending.where((b) => b.hasPriceException).toList();
+        _aiNotifications = aiNotes;
       });
     } on ApiException catch (err) {
       if (mounted) setState(() => _error = err.message);
@@ -1110,14 +1140,37 @@ class _AdminAlertsSectionState extends State<_AdminAlertsSection> {
 
   @override
   Widget build(BuildContext context) {
+    final hasAnyAlert =
+        (_summary?.overdueFollowUps ?? 0) > 0 ||
+        _priceExceptions.isNotEmpty ||
+        _aiNotifications.isNotEmpty;
+
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
-            'CRM & Integrity Alerts',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'CRM & AI Alerts',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AdminAiCenterScreen(
+                        api: widget.api,
+                        initialTab: 3,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('AI Alert Center'),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           if (_error != null)
@@ -1125,6 +1178,19 @@ class _AdminAlertsSectionState extends State<_AdminAlertsSection> {
           if (_loading)
             const SkeletonBox(height: 110)
           else ...[
+            if (_aiNotifications.isNotEmpty)
+              ..._aiNotifications.map(
+                (n) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: AppBanner(
+                    tone: n.severity == 'HIGH'
+                        ? BannerTone.error
+                        : BannerTone.warning,
+                    title: n.title,
+                    message: n.message,
+                  ),
+                ),
+              ),
             if ((_summary?.overdueFollowUps ?? 0) > 0) ...[
               AppBanner(
                 tone: BannerTone.warning,
@@ -1145,14 +1211,14 @@ class _AdminAlertsSectionState extends State<_AdminAlertsSection> {
                         'Approved ${formatINR(bk.approvedTotalPriceSnapshot)} vs Proposed ${formatINR(bk.proposedPrice)} (${formatINR(bk.priceVarianceAmount)}). Open Bookings tab to review.',
                   ),
                 ),
-              )
-            else
+              ),
+            if (!hasAnyAlert)
               const EmptyStateCard(
                 icon: Icons.notifications_none_outlined,
-                title: 'No Pending Price Exceptions',
-                badgeText: 'Phases 5–6 Calling AI Pending',
+                title: 'No Pending Alerts',
+                badgeText: 'All Systems Active',
                 description:
-                    'Booking price discrepancies and overdue follow-up alerts appear here in real time. AI call-transcript alerts activate in Phase 6.',
+                    'Booking price discrepancies, overdue follow-ups, and AI call intelligence notifications appear here in real time.',
               ),
           ],
         ],

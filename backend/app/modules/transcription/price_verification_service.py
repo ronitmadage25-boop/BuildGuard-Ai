@@ -413,6 +413,13 @@ def mark_price_verifications_stale_for_recording(
     for row in rows:
         row.is_stale = True
         row.stale_reason = reason[:255]
+    from app.modules.transcription.pipeline_service import (
+        mark_pipelines_and_reports_stale_for_recording,
+    )
+
+    mark_pipelines_and_reports_stale_for_recording(
+        db, recording_id=recording_id, company_id=company_id, reason=reason
+    )
 
 
 def mark_price_verifications_stale_for_unit(
@@ -443,6 +450,13 @@ def mark_price_verifications_stale_for_unit(
     for row in rows:
         row.is_stale = True
         row.stale_reason = reason[:255]
+    from app.modules.transcription.pipeline_service import (
+        mark_pipelines_and_reports_stale_for_unit,
+    )
+
+    mark_pipelines_and_reports_stale_for_unit(
+        db, unit_id=unit_id, company_id=company_id, reason=reason
+    )
 
 
 def _assemble_normalized_statements(
@@ -1463,6 +1477,16 @@ def confirm_property_match_for_admin(
             "overall_outcome": res.overall_outcome,
         },
     )
+    from app.modules.transcription.pipeline_service import (
+        resume_waiting_pipelines_after_admin_property_confirm,
+    )
+
+    resume_waiting_pipelines_after_admin_property_confirm(
+        db,
+        recording_id=rec.id,
+        company_id=admin_user.company_id,
+        settings=settings,
+    )
     db.commit()
 
     refreshed = db.scalar(
@@ -2071,6 +2095,18 @@ def process_claimed_price_verification_job(
             },
         )
         db.commit()
+        from app.modules.transcription.pipeline_service import (
+            on_stage_job_transition,
+        )
+
+        on_stage_job_transition(
+            db,
+            recording_id=rec.id,
+            stage_name="PRICE_VERIFICATION",
+            job_id=job.id,
+            job_status="COMPLETED",
+            settings=settings,
+        )
     except Exception as exc:
         db.rollback()
         err_msg = _sanitized_error(exc)
@@ -2095,6 +2131,19 @@ def process_claimed_price_verification_job(
                 details={"error": err_msg[:200]},
             )
             db.commit()
+            from app.modules.transcription.pipeline_service import (
+                on_stage_job_transition,
+            )
+
+            on_stage_job_transition(
+                db,
+                recording_id=failed.audio_recording_id,
+                stage_name="PRICE_VERIFICATION",
+                job_id=failed.id,
+                job_status="FAILED",
+                error_message=err_msg,
+                settings=settings,
+            )
             db.refresh(failed)
             return failed
         raise

@@ -16,6 +16,10 @@ from app.modules.transcription.diarization_schemas import (
     SpeakerDiarizationJobResponse,
     SpeakerDiarizationResultResponse,
 )
+from app.modules.transcription.intelligence_schemas import (
+    AiPipelineRunResponse,
+    UnifiedAiReportResponse,
+)
 
 
 class TranscriptionSegmentResponse(BaseModel):
@@ -126,6 +130,12 @@ class AudioRecordingResponse(BaseModel):
     price_verification_is_stale: bool = False
     price_discrepancy_count: int | None = None
 
+    pipeline_status: str = "NOT_STARTED"
+    pipeline_completed_stages: int = 0
+    pipeline_total_stages: int = 8
+    latest_report_version: int | None = None
+    ingestion_provider: str | None = None
+
 
 class AudioRecordingDetailResponse(AudioRecordingResponse):
     jobs: list[TranscriptionJobResponse] = Field(default_factory=list)
@@ -134,6 +144,8 @@ class AudioRecordingDetailResponse(AudioRecordingResponse):
     latest_diarization_result: SpeakerDiarizationResultResponse | None = None
     analysis_jobs: list[ConversationAnalysisJobResponse] = Field(default_factory=list)
     latest_analysis_result: ConversationAnalysisResultResponse | None = None
+    latest_pipeline_run: AiPipelineRunResponse | None = None
+    latest_report: UnifiedAiReportResponse | None = None
 
 
 class PaginatedAudioRecordingsResponse(BaseModel):

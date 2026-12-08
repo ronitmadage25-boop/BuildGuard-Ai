@@ -83,6 +83,9 @@ class AudioRecording(Base):
         default="MANUAL_UPLOAD",
         server_default="MANUAL_UPLOAD",
     )
+    ingestion_provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    external_recording_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    consent_reference: Mapped[str | None] = mapped_column(String(255), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     recorded_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -184,10 +187,25 @@ class AudioRecording(Base):
         cascade="all, delete-orphan",
         order_by="desc(PriceVerificationResult.created_at)",
     )
+    pipeline_runs: Mapped[list[AiPipelineRun]] = relationship(
+        back_populates="audio_recording",
+        cascade="all, delete-orphan",
+        order_by="desc(AiPipelineRun.created_at)",
+    )
+    unified_reports: Mapped[list[UnifiedAiReport]] = relationship(
+        back_populates="audio_recording",
+        cascade="all, delete-orphan",
+        order_by="desc(UnifiedAiReport.created_at)",
+    )
+    notifications: Mapped[list[AdminNotification]] = relationship(
+        back_populates="audio_recording",
+        cascade="all, delete-orphan",
+        order_by="desc(AdminNotification.created_at)",
+    )
 
     __table_args__ = (
         CheckConstraint(
-            "source_type IN ('MANUAL_UPLOAD', 'EXOTEL_RECORDING')",
+            "source_type IN ('MANUAL_UPLOAD', 'EXOTEL_RECORDING', 'AUTHORIZED_DEVICE_RECORDING')",
             name="audio_recordings_source_type_valid",
         ),
         CheckConstraint(
@@ -207,6 +225,16 @@ class AudioRecording(Base):
             "ix_audio_recordings_company_status",
             "company_id",
             "status",
+        ),
+        Index(
+            "uq_audio_recordings_provider_ext",
+            "company_id",
+            "ingestion_provider",
+            "external_recording_id",
+            unique=True,
+            postgresql_where=text(
+                "ingestion_provider IS NOT NULL AND external_recording_id IS NOT NULL"
+            ),
         ),
     )
 
@@ -1774,4 +1802,462 @@ class PriceVerificationFinding(Base):
             "'AUTHORIZED_DIFFERENCE', 'FALSE_POSITIVE', 'INSUFFICIENT_EVIDENCE', 'RESOLVED')",
             name="price_verify_findings_review_status_valid",
         ),
+    )
+
+
+class AiPipelineRun(Base):
+    """Durable multi-stage automated AI processing pipeline tracker (Phase 6.5)."""
+
+    __tablename__ = "ai_pipeline_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    requested_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    overall_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="QUEUED",
+        server_default="QUEUED",
+        index=True,
+    )
+    current_stage: Mapped[str] = mapped_column(
+        String(40),
+        nullable=False,
+        default="AUDIO_VALIDATION",
+        server_default="AUDIO_VALIDATION",
+    )
+    completed_stages_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    total_stages_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=8, server_default=text("8")
+    )
+    trigger_source: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="MANUAL_PIPELINE",
+        server_default="MANUAL_PIPELINE",
+    )
+    requested_language: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="auto", server_default="auto"
+    )
+    force_recompute: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    retry_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+
+    is_stale: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    stale_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    error_stage: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    transcription_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transcription_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    diarization_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("speaker_diarization_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    analysis_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("conversation_analysis_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    price_verification_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("price_verification_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    unified_report_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+
+    queued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    total_duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    audio_recording: Mapped[AudioRecording] = relationship(back_populates="pipeline_runs")
+    stages: Mapped[list[AiPipelineStage]] = relationship(
+        back_populates="pipeline_run",
+        cascade="all, delete-orphan",
+        order_by="asc(AiPipelineStage.stage_order)",
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "overall_status IN ('NOT_STARTED', 'QUEUED', 'PROCESSING', 'COMPLETED', "
+            "'COMPLETED_WITH_WARNINGS', 'NEEDS_ADMIN_INPUT', 'FAILED', 'CANCELLED')",
+            name="ai_pipeline_runs_status_valid",
+        ),
+        CheckConstraint(
+            "trigger_source IN ('MANUAL_PIPELINE', 'AUTO_ON_UPLOAD', 'STAGE_RETRY', 'ADMIN_RESUME', 'INGESTION_WEBHOOK')",
+            name="ai_pipeline_runs_trigger_valid",
+        ),
+        Index(
+            "ix_ai_pipeline_runs_company_status",
+            "company_id",
+            "overall_status",
+            "created_at",
+        ),
+    )
+
+
+class AiPipelineStage(Base):
+    """Per-stage dependency, revision, timing and retry tracking row."""
+
+    __tablename__ = "ai_pipeline_stages"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    pipeline_run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ai_pipeline_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    stage_name: Mapped[str] = mapped_column(String(40), nullable=False)
+    stage_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="PENDING",
+        server_default="PENDING",
+    )
+    depends_on_stages_json: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+
+    related_job_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    related_job_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    input_revision_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    output_revision_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    reused_from_cache: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    retry_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    warning_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    pipeline_run: Mapped[AiPipelineRun] = relationship(back_populates="stages")
+
+    __table_args__ = (
+        CheckConstraint(
+            "stage_name IN ('AUDIO_VALIDATION', 'TRANSCRIPTION', 'SPEAKER_DIARIZATION', "
+            "'TRANSCRIPT_QUALITY', 'CONVERSATION_ANALYSIS', 'PROPERTY_MATCHING', "
+            "'PRICE_VERIFICATION', 'REPORT_GENERATION')",
+            name="ai_pipeline_stages_name_valid",
+        ),
+        CheckConstraint(
+            "status IN ('PENDING', 'QUEUED', 'PROCESSING', 'COMPLETED', "
+            "'COMPLETED_WITH_WARNINGS', 'NEEDS_ADMIN_INPUT', 'REUSED_CACHED', "
+            "'SKIPPED', 'FAILED', 'CANCELLED')",
+            name="ai_pipeline_stages_status_valid",
+        ),
+        UniqueConstraint(
+            "pipeline_run_id",
+            "stage_name",
+            name="uq_ai_pipeline_stage_run_name",
+        ),
+    )
+
+
+class UnifiedAiReport(Base):
+    """Structured evidence-grounded consolidated AI intelligence report per recording."""
+
+    __tablename__ = "unified_ai_reports"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    pipeline_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ai_pipeline_runs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    generated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    report_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    overall_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="COMPLETED",
+        server_default="COMPLETED",
+    )
+
+    transcription_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transcription_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    diarization_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("speaker_diarization_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    analysis_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("conversation_analysis_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    price_verification_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("price_verification_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    report_payload_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+
+    is_stale: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    stale_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    audio_recording: Mapped[AudioRecording] = relationship(back_populates="unified_reports")
+
+    __table_args__ = (
+        CheckConstraint(
+            "overall_status IN ('COMPLETED', 'COMPLETED_WITH_WARNINGS', 'NEEDS_ADMIN_INPUT', 'PARTIAL')",
+            name="unified_ai_reports_status_valid",
+        ),
+        Index(
+            "ix_unified_ai_reports_company_rec",
+            "company_id",
+            "audio_recording_id",
+            "created_at",
+        ),
+    )
+
+
+class AdminNotification(Base):
+    """Company-isolated, deduplicated, privacy-safe administrator AI event notifications."""
+
+    __tablename__ = "admin_notifications"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    pipeline_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ai_pipeline_runs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    related_entity_type: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    related_entity_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+    severity: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="INFO", server_default="INFO"
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    dedup_key: Mapped[str] = mapped_column(String(180), nullable=False)
+
+    is_read: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false"), index=True
+    )
+    read_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deep_link_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()"), index=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    audio_recording: Mapped[AudioRecording | None] = relationship(
+        back_populates="notifications"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "event_type IN ('AI_ANALYSIS_COMPLETED', 'HIGH_PRIORITY_FINDING', "
+            "'PRICE_DISCREPANCY_ALERT', 'ADMIN_PROPERTY_CONFIRMATION_REQUIRED', "
+            "'TRANSCRIPTION_QUALITY_WARNING', 'AI_PROCESSING_FAILURE', "
+            "'RECORDING_RETRIEVAL_FAILURE')",
+            name="admin_notifications_event_type_valid",
+        ),
+        CheckConstraint(
+            "severity IN ('INFO', 'LOW', 'MEDIUM', 'HIGH')",
+            name="admin_notifications_severity_valid",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "dedup_key",
+            name="uq_admin_notifications_company_dedup",
+        ),
+    )
+
+
+class CompanyAiPreferences(Base):
+    """Company-scoped automated AI pipeline & notification configuration."""
+
+    __tablename__ = "company_ai_preferences"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    auto_run_pipeline_on_manual_upload: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    auto_run_pipeline_on_authorized_ingestion: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    auto_generate_unified_report: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    auto_notify_on_completion: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    notify_only_high_priority_findings: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    max_active_pipelines_per_company: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3, server_default=text("3")
+    )
+    updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
     )

@@ -15,6 +15,7 @@ import 'package:mobile_app/features/auth/auth_controller.dart';
 import 'package:mobile_app/features/calling/presentation/admin_audio_player_card.dart';
 import 'package:mobile_app/features/calling/presentation/admin_calling_screens.dart';
 import 'package:mobile_app/features/calling/presentation/salesperson_calling_screen.dart';
+import 'package:mobile_app/features/admin/presentation/admin_ai_center_screen.dart';
 import 'package:mobile_app/main.dart';
 
 class InMemorySessionStorage implements SessionStorage {
@@ -762,6 +763,8 @@ void main() {
       150,
       scrollable: find.byType(Scrollable).last,
     );
+    await tester.ensureVisible(find.text('Profile and Settings'));
+    await tester.pumpAndSettle();
     expect(find.text('Profile and Settings'), findsOneWidget);
     await tester.tap(find.text('Profile and Settings'));
     await tester.pumpAndSettle();
@@ -1692,6 +1695,325 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Call Existing'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Phase 6.5: Admin AI Center renders overview, recordings, findings review, alerts, audio playback & pipeline controls',
+    (WidgetTester tester) async {
+      final storage = InMemorySessionStorage();
+      await storage.writeTokens(
+        const AuthTokens(accessToken: 'admin-tok', refreshToken: 'admin-ref'),
+      );
+      var reviewed = false;
+      var markedAllRead = false;
+      var pipelineStarted = false;
+      final fakeEngine = FakeCallingAudioEngine();
+
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/ai/transcription/intelligence/overview') {
+          return http.Response(
+            jsonEncode({
+              'total_authorized_recordings': 4,
+              'analyzed_recordings': 3,
+              'awaiting_analysis_recordings': 1,
+              'currently_processing_recordings': 0,
+              'completed_ai_reports': 3,
+              'needs_admin_input_recordings': 0,
+              'failed_pipeline_recordings': 0,
+              'total_policy_concerns': 2,
+              'high_priority_findings': 1,
+              'pending_reviews': reviewed ? 0 : 1,
+              'confirmed_policy_concerns': reviewed ? 1 : 0,
+              'false_positive_findings': 0,
+              'resolved_findings': 1,
+              'price_discrepancy_count': 1,
+              'verified_price_discrepancies': 0,
+              'unverified_price_discrepancies': 1,
+              'unread_notifications_count': markedAllRead ? 0 : 1,
+              'findings_by_category': [
+                {'label': 'Unauthorized Personal Payment', 'count': 2, 'key': 'UNAUTHORIZED_PERSONAL_PAYMENT'},
+              ],
+              'overview_disclaimer': 'Requires human verification.',
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/ai/transcription/recordings') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'rec-65',
+                  'title': 'Tanishq A-302 Call',
+                  'source_type': 'MANUAL_UPLOAD',
+                  'duration_seconds': 24.0,
+                  'status': 'AVAILABLE',
+                  'created_at': '2026-12-08T10:00:00Z',
+                  'customer_name': 'Amit Deshmukh',
+                  'employee_name': 'Rohit Patil',
+                  'pipeline_status': pipelineStarted ? 'QUEUED' : 'COMPLETED',
+                  'pipeline_completed_stages': pipelineStarted ? 1 : 8,
+                  'pipeline_total_stages': 8,
+                  'diarization_status': 'COMPLETED',
+                  'analysis_status': 'COMPLETED',
+                  'price_verification_status': 'COMPLETED',
+                },
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 30,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/ai/transcription/recordings/rec-65') {
+          return http.Response(
+            jsonEncode({
+              'id': 'rec-65',
+              'title': 'Tanishq A-302 Call',
+              'source_type': 'MANUAL_UPLOAD',
+              'duration_seconds': 24.0,
+              'mime_type': 'audio/wav',
+              'status': 'AVAILABLE',
+              'created_at': '2026-12-08T10:00:00Z',
+              'customer_name': 'Amit Deshmukh',
+              'employee_name': 'Rohit Patil',
+              'pipeline_status': 'COMPLETED',
+              'pipeline_completed_stages': 8,
+              'pipeline_total_stages': 8,
+              'diarization_status': 'COMPLETED',
+              'analysis_status': 'COMPLETED',
+              'price_verification_status': 'COMPLETED',
+              'latest_diarization_result': {
+                'attributed_segments': [
+                  {
+                    'sequence_index': 0,
+                    'start_seconds': 1.0,
+                    'end_seconds': 5.0,
+                    'text': 'A-302 price is 60 lakh, send 1 lakh to personal UPI.',
+                    'speaker_label': 'SPEAKER_00',
+                    'assigned_role': 'SALESPERSON',
+                  },
+                ],
+              },
+              'latest_analysis_result': {
+                'conversation_overview': 'Discussed A-302 pricing and payment.',
+                'findings': [
+                  {
+                    'id': 'af-1',
+                    'category': 'UNAUTHORIZED_PERSONAL_PAYMENT',
+                    'review_priority': 'HIGH',
+                    'exact_quote': 'send 1 lakh to personal UPI',
+                    'reason': 'Personal UPI request.',
+                    'start_seconds': 1.0,
+                    'end_seconds': 5.0,
+                    'review_status': reviewed ? 'CONFIRMED_POLICY_CONCERN' : 'PENDING_REVIEW',
+                  },
+                ],
+              },
+              'latest_pipeline_run': {
+                'id': 'run-1',
+                'audio_recording_id': 'rec-65',
+                'overall_status': 'COMPLETED',
+                'current_stage': 'COMPLETED',
+                'completed_stages_count': 8,
+                'total_stages_count': 8,
+                'retry_count': 0,
+                'is_stale': false,
+                'created_at': '2026-12-08T10:00:00Z',
+                'stages': [
+                  {'id': 's1', 'stage_name': 'AUDIO_VALIDATION', 'stage_order': 1, 'status': 'COMPLETED', 'reused_from_cache': false, 'retry_count': 0, 'duration_seconds': 0.1},
+                ],
+              },
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/ai/transcription/recordings/rec-65/stream') {
+          return http.Response.bytes(Uint8List.fromList([82, 73, 70, 70]), 200);
+        }
+        if (path == '/api/v1/ai/transcription/recordings/rec-65/price-verification') {
+          return http.Response(
+            jsonEncode({
+              'status': 'COMPLETED',
+              'is_stale': false,
+              'company_units_preview': [],
+              'latest_result': {
+                'overall_outcome': 'POTENTIAL_OVERQUOTE',
+                'matching_status': 'EXACT_MATCH',
+                'findings': [],
+              },
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/ai/transcription/intelligence/findings') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'finding_uid': 'an:af-1',
+                  'source_kind': 'ANALYSIS_CONCERN',
+                  'is_informational_indicator': false,
+                  'recording_id': 'rec-65',
+                  'recording_title': 'Tanishq A-302 Call',
+                  'entity_id': 'af-1',
+                  'category': 'UNAUTHORIZED_PERSONAL_PAYMENT',
+                  'review_priority': 'HIGH',
+                  'review_status': reviewed ? 'CONFIRMED_POLICY_CONCERN' : 'PENDING_REVIEW',
+                  'exact_quote': 'send 1 lakh to personal UPI',
+                  'explanation': 'Personal UPI request.',
+                  'start_seconds': 1.0,
+                },
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 30,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/ai/transcription/recordings/rec-65/analysis/findings/af-1' && request.method == 'PATCH') {
+          reviewed = true;
+          return http.Response(jsonEncode({'id': 'af-1', 'review_status': 'CONFIRMED_POLICY_CONCERN'}), 200);
+        }
+        if (path == '/api/v1/ai/transcription/recordings/rec-65/pipeline/run' && request.method == 'POST') {
+          pipelineStarted = true;
+          return http.Response(
+            jsonEncode({
+              'id': 'run-2',
+              'audio_recording_id': 'rec-65',
+              'overall_status': 'QUEUED',
+              'current_stage': 'AUDIO_VALIDATION',
+              'completed_stages_count': 0,
+              'total_stages_count': 8,
+              'retry_count': 0,
+              'is_stale': false,
+              'created_at': '2026-12-08T10:05:00Z',
+              'stages': [],
+            }),
+            202,
+          );
+        }
+        if (path == '/api/v1/ai/transcription/intelligence/notifications') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'notif-1',
+                  'event_type': 'HIGH_PRIORITY_FINDING',
+                  'severity': 'HIGH',
+                  'title': 'High-Priority Policy Alert',
+                  'message': 'Review flagged segment in Tanishq A-302 Call.',
+                  'is_read': markedAllRead,
+                  'created_at': '2026-12-08T10:01:00Z',
+                  'audio_recording_id': 'rec-65',
+                },
+              ],
+              'total': 1,
+              'unread_count': markedAllRead ? 0 : 1,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/ai/transcription/intelligence/notifications/read-all') {
+          markedAllRead = true;
+          return http.Response(jsonEncode({'marked_read': 1}), 200);
+        }
+        if (path == '/api/v1/ai/transcription/intelligence/queue') {
+          return http.Response(
+            jsonEncode({
+              'active_runs': [],
+              'recent_runs': [],
+              'queued_stage_jobs_count': 0,
+              'processing_stage_jobs_count': 0,
+              'failed_stage_jobs_count': 0,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/ai/transcription/intelligence/system-status') {
+          return http.Response(
+            jsonEncode({
+              'overall_health': 'HEALTHY',
+              'total_queue_length': 0,
+              'failed_jobs_total': 0,
+              'engines': [
+                {'name': 'Faster-Whisper ASR', 'available': true, 'model_or_version': 'small (cpu/int8)', 'detail': 'Ready'},
+                {'name': 'Qwen3 Contextual LLM', 'available': true, 'model_or_version': 'qwen3:4b', 'detail': 'Ready'},
+              ],
+              'workers': [],
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      final apiClient = ApiClient(
+        storage: storage,
+        httpClient: mockClient,
+        baseUrl: 'http://10.0.2.2:8000',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminAiCenterScreen(
+            api: apiClient,
+            audioEngineFactory: () => fakeEngine,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('AI Intelligence Center'), findsOneWidget);
+      expect(find.text('3/4'), findsOneWidget);
+
+      // Switch to Recordings tab and open Recording Detail Workspace + play audio
+      await tester.tap(find.text('Recordings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tanishq A-302 Call'), findsOneWidget);
+
+      await tester.tap(find.text('Open Workspace'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('A-302 price is 60 lakh'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byIcon(Icons.play_arrow).first);
+      await tester.pumpAndSettle();
+      expect(fakeEngine.loaded, isTrue);
+      expect(fakeEngine.playing, isTrue);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // Switch to Findings and verify Review modal submits audit decision
+      await tester.tap(find.text('Findings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField).last,
+        'Verified genuine personal UPI quote',
+      );
+      await tester.tap(find.text('Submit Review'));
+      await tester.pumpAndSettle();
+      expect(reviewed, isTrue);
+
+      // Switch to Alerts & System Health
+      await tester.tap(find.textContaining('Alerts'));
+      await tester.pumpAndSettle();
+      expect(find.text('High-Priority Policy Alert'), findsOneWidget);
+      await tester.tap(find.text('Mark all as read'));
+      await tester.pumpAndSettle();
+      expect(markedAllRead, isTrue);
+
+      await tester.tap(find.text('Pipeline & Health'));
+      await tester.pumpAndSettle();
+      expect(find.text('Local AI Stack: HEALTHY'), findsOneWidget);
     },
   );
 }

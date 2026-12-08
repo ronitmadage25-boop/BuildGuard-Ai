@@ -40,6 +40,7 @@ import {
   dashboardApi,
   projectsApi,
   systemApi,
+  transcriptionApi,
 } from '../lib/api'
 import {
   formatDateTime,
@@ -54,11 +55,14 @@ import type {
   AuditLogItem,
   ProjectItem,
   ReadinessResponse,
+  UnifiedIntelligenceOverviewResponse,
 } from '../types/api'
 
 export function OverviewPage() {
   const { user } = useAuth()
   const [summary, setSummary] = useState<AdminDashboardSummary | null>(null)
+  const [aiOverview, setAiOverview] =
+    useState<UnifiedIntelligenceOverviewResponse | null>(null)
   const [projects, setProjects] = useState<ProjectItem[]>([])
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([])
   const [readiness, setReadiness] = useState<ReadinessResponse | null>(null)
@@ -141,6 +145,15 @@ export function OverviewPage() {
         setReadinessError(
           err instanceof ApiError ? err.message : 'Database readiness check failed.',
         )
+      })
+
+    transcriptionApi
+      .getIntelligenceOverview()
+      .then((ai) => {
+        if (active) setAiOverview(ai)
+      })
+      .catch(() => {
+        // Non-blocking AI summary refresh
       })
 
     return () => {
@@ -573,24 +586,54 @@ export function OverviewPage() {
         </Link>
 
         <Link to="/ai-insights">
-          <Card interactive className="p-5 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-[#F59E0B]">
-                <Sparkles className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="text-sm font-bold text-[#0F172A]">
-                    AI Transcription, Risk &amp; Price Verification Studio
-                  </h4>
-                  <Badge tone="primary">Phase 6.4</Badge>
+          <Card interactive className="p-5 space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-[#F59E0B]">
+                  <Sparkles className="h-5 w-5" />
                 </div>
-                <p className="mt-0.5 text-xs text-[#64748B]">
-                  Local Faster-Whisper, Pyannote diarization, Qwen3 risk analysis &amp; PostgreSQL property price verification active.
-                </p>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-sm font-bold text-[#0F172A]">
+                      Unified AI Intelligence Center
+                    </h4>
+                    <Badge tone="primary">Phase 6.5</Badge>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#64748B]">
+                    Automated local pipeline, findings review, and database-grounded price audits.
+                  </p>
+                </div>
               </div>
+              <ArrowRight className="h-4 w-4 shrink-0 text-[#64748B]" />
             </div>
-            <ArrowRight className="h-4 w-4 shrink-0 text-[#64748B]" />
+            {aiOverview && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-[#E2E8F0] text-xs">
+                <div>
+                  <span className="text-[11px] text-[#64748B]">Awaiting Analysis</span>
+                  <p className="font-bold text-[#0F172A] tabular-nums">
+                    {aiOverview.awaiting_analysis_recordings}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[11px] text-[#64748B]">Pending Reviews</span>
+                  <p className="font-bold text-amber-700 tabular-nums">
+                    {aiOverview.pending_reviews}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[11px] text-[#64748B]">High Priority</span>
+                  <p className="font-bold text-rose-700 tabular-nums">
+                    {aiOverview.high_priority_findings}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[11px] text-[#64748B]">Price Discrepancies</span>
+                  <p className="font-bold text-[#2563EB] tabular-nums">
+                    {aiOverview.price_discrepancy_count}
+                  </p>
+                </div>
+              </div>
+            )}
           </Card>
         </Link>
       </div>

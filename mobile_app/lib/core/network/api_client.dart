@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
 import '../config/app_config.dart';
+import '../models/ai_models.dart';
 import '../models/auth_models.dart';
 import '../models/calling_models.dart';
 import '../models/crm_models.dart';
@@ -1270,6 +1271,229 @@ class ApiClient {
       '/api/v1/calling/recordings/purge-expired',
     ) as Map<String, dynamic>;
     return (data['purged_count'] as num?)?.toInt() ?? 0;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 6.5 Admin-only Unified AI Intelligence Center APIs
+  // ---------------------------------------------------------------------------
+
+  Future<UnifiedIntelligenceOverviewMobile> getAiIntelligenceOverview() async {
+    final data = await _authorizedRequest(
+      'GET',
+      '/api/v1/ai/transcription/intelligence/overview',
+    ) as Map<String, dynamic>;
+    return UnifiedIntelligenceOverviewMobile.fromJson(data);
+  }
+
+  Future<PaginatedList<AiRecordingSummaryMobile>> listAiRecordings({
+    String? search,
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    final path = _withQuery('/api/v1/ai/transcription/recordings', {
+      'search': search,
+      'page': '$page',
+      'page_size': '$pageSize',
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    final raw = data['items'] as List<dynamic>? ?? const [];
+    return PaginatedList(
+      items: raw
+          .map((e) =>
+              AiRecordingSummaryMobile.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      total: (data['total'] as num?)?.toInt() ?? 0,
+      page: (data['page'] as num?)?.toInt() ?? page,
+      pageSize: (data['page_size'] as num?)?.toInt() ?? pageSize,
+    );
+  }
+
+  Future<AiRecordingDetailMobile> getAiRecordingDetail(
+    String recordingId,
+  ) async {
+    final data = await _authorizedRequest(
+      'GET',
+      '/api/v1/ai/transcription/recordings/$recordingId',
+    ) as Map<String, dynamic>;
+    return AiRecordingDetailMobile.fromJson(data);
+  }
+
+  Future<Uint8List> downloadAiRecordingAudioBytes(
+    String recordingId, {
+    bool normalized = false,
+    bool allowRefreshRetry = true,
+  }) async {
+    final tokens = await storage.readTokens();
+    if (tokens == null) {
+      throw const ApiException(401, 'No active session.');
+    }
+    final qs = normalized ? '?normalized=true' : '';
+    final uri = Uri.parse(
+      '$_baseUrl/api/v1/ai/transcription/recordings/$recordingId/stream$qs',
+    );
+    final response = await _httpClient
+        .get(uri, headers: {'Authorization': 'Bearer ${tokens.accessToken}'})
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode == 401 && allowRefreshRetry) {
+      final refreshed = await refreshSessionTokens();
+      if (refreshed != null) {
+        return downloadAiRecordingAudioBytes(
+          recordingId,
+          normalized: normalized,
+          allowRefreshRetry: false,
+        );
+      }
+      throw const ApiException(401, 'Your session expired.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw _buildApiException(response);
+    }
+    return response.bodyBytes;
+  }
+
+  Future<PriceVerificationWorkspaceMobile> getAiPriceWorkspace(
+    String recordingId,
+  ) async {
+    final data = await _authorizedRequest(
+      'GET',
+      '/api/v1/ai/transcription/recordings/$recordingId/price-verification',
+    ) as Map<String, dynamic>;
+    return PriceVerificationWorkspaceMobile.fromJson(data);
+  }
+
+  Future<void> confirmAiPropertyMatch({
+    required String recordingId,
+    required String propertyUnitId,
+  }) async {
+    await _authorizedRequest(
+      'POST',
+      '/api/v1/ai/transcription/recordings/$recordingId/price-verification/property-match',
+      body: {'property_unit_id': propertyUnitId},
+    );
+  }
+
+  Future<PaginatedList<UnifiedFindingMobile>> listUnifiedFindings({
+    String? sourceKind,
+    String? priority,
+    String? reviewStatus,
+    String? search,
+    int page = 1,
+    int pageSize = 25,
+  }) async {
+    final path = _withQuery('/api/v1/ai/transcription/intelligence/findings', {
+      'source_kind': sourceKind,
+      'priority': priority,
+      'review_status': reviewStatus,
+      'search': search,
+      'page': '$page',
+      'page_size': '$pageSize',
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    final raw = data['items'] as List<dynamic>? ?? const [];
+    return PaginatedList(
+      items: raw
+          .map((e) => UnifiedFindingMobile.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      total: (data['total'] as num?)?.toInt() ?? 0,
+      page: (data['page'] as num?)?.toInt() ?? page,
+      pageSize: (data['page_size'] as num?)?.toInt() ?? pageSize,
+    );
+  }
+
+  Future<void> reviewAiFinding({
+    required String recordingId,
+    required String entityId,
+    required String sourceKind,
+    required String reviewStatus,
+    String? notes,
+  }) async {
+    final isPrice = sourceKind == 'PRICE_DISCREPANCY';
+    final path = isPrice
+        ? '/api/v1/ai/transcription/recordings/$recordingId/price-verification/findings/$entityId'
+        : '/api/v1/ai/transcription/recordings/$recordingId/analysis/findings/$entityId';
+    await _authorizedRequest(
+      'PATCH',
+      path,
+      body: {
+        'review_status': reviewStatus,
+        if (notes != null && notes.trim().isNotEmpty)
+          'admin_review_notes': notes.trim(),
+      },
+    );
+  }
+
+  Future<AiPipelineRunMobile> runCompleteAiPipeline(
+    String recordingId, {
+    bool forceRecompute = false,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/ai/transcription/recordings/$recordingId/pipeline/run',
+      body: {
+        'requested_language': 'auto',
+        'force_recompute': forceRecompute,
+      },
+    ) as Map<String, dynamic>;
+    return AiPipelineRunMobile.fromJson(data);
+  }
+
+  Future<AiPipelineRunMobile> retryAiPipelineStage(String runId) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/ai/transcription/pipeline-runs/$runId/retry',
+      body: <String, dynamic>{},
+    ) as Map<String, dynamic>;
+    return AiPipelineRunMobile.fromJson(data);
+  }
+
+  Future<AiPipelineRunMobile> cancelAiPipelineRun(String runId) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/ai/transcription/pipeline-runs/$runId/cancel',
+    ) as Map<String, dynamic>;
+    return AiPipelineRunMobile.fromJson(data);
+  }
+
+  Future<ProcessingQueueMobile> getAiProcessingQueue() async {
+    final data = await _authorizedRequest(
+      'GET',
+      '/api/v1/ai/transcription/intelligence/queue',
+    ) as Map<String, dynamic>;
+    return ProcessingQueueMobile.fromJson(data);
+  }
+
+  Future<PaginatedNotificationsMobile> listAiNotifications({
+    bool unreadOnly = false,
+    int limit = 40,
+  }) async {
+    final path = _withQuery('/api/v1/ai/transcription/intelligence/notifications', {
+      'unread_only': unreadOnly ? 'true' : 'false',
+      'limit': '$limit',
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    return PaginatedNotificationsMobile.fromJson(data);
+  }
+
+  Future<void> markAiNotificationRead(String notificationId) async {
+    await _authorizedRequest(
+      'POST',
+      '/api/v1/ai/transcription/intelligence/notifications/$notificationId/read',
+    );
+  }
+
+  Future<void> markAllAiNotificationsRead() async {
+    await _authorizedRequest(
+      'POST',
+      '/api/v1/ai/transcription/intelligence/notifications/read-all',
+    );
+  }
+
+  Future<AiSystemStatusMobile> getAiSystemStatus() async {
+    final data = await _authorizedRequest(
+      'GET',
+      '/api/v1/ai/transcription/intelligence/system-status',
+    ) as Map<String, dynamic>;
+    return AiSystemStatusMobile.fromJson(data);
   }
 
   String _withQuery(String basePath, Map<String, String?> params) {

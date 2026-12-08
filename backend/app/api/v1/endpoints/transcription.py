@@ -29,8 +29,25 @@ from app.modules.identity.models import User
 from app.modules.transcription import (
     analysis_service,
     diarization_service,
+    intelligence_service,
+    pipeline_service,
     price_verification_service,
     service,
+)
+from app.modules.transcription.intelligence_schemas import (
+    AdminNotificationResponse,
+    AiPipelineRunResponse,
+    AiSystemStatusResponse,
+    AuthorizedRecordingIngestionResponse,
+    CompanyAiPreferencesResponse,
+    CompanyAiPreferencesUpdateRequest,
+    PaginatedNotificationsResponse,
+    PaginatedUnifiedFindingsResponse,
+    PipelineRetryRequest,
+    PipelineStartRequest,
+    ProcessingQueueResponse,
+    UnifiedAiReportResponse,
+    UnifiedIntelligenceOverviewResponse,
 )
 from app.modules.transcription.analysis_schemas import (
     ConversationAnalysisFindingResponse,
@@ -103,6 +120,7 @@ async def upload_audio_recording(
     recorded_at: datetime | None = Form(default=None),
     notes: str | None = Form(default=None),
     start_transcription: bool = Form(default=True),
+    run_complete_pipeline: bool | None = Form(default=None),
     requested_language: str = Form(default="auto"),
     admin_user: User = Depends(require_admin),
     db: Session = Depends(get_db),
@@ -140,6 +158,7 @@ async def upload_audio_recording(
         recorded_at=recorded_at,
         notes=notes,
         start_transcription=start_transcription,
+        run_complete_pipeline=run_complete_pipeline,
         requested_language=requested_language,
         ip_address=get_client_ip(request),
         user_agent=get_user_agent(request),
@@ -853,6 +872,367 @@ def retry_price_verification_job(
         db,
         admin_user=admin_user,
         job_id=job_id,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 6.5 Unified AI Pipeline, Intelligence Center, Reports & Notifications
+# ---------------------------------------------------------------------------
+
+
+@router.get("/intelligence/overview", response_model=UnifiedIntelligenceOverviewResponse)
+def get_unified_intelligence_overview(
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
+    employee_id: uuid.UUID | None = Query(default=None),
+    project_id: uuid.UUID | None = Query(default=None),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> UnifiedIntelligenceOverviewResponse:
+    return intelligence_service.get_unified_intelligence_overview_for_admin(
+        db,
+        admin_user=admin_user,
+        date_from=date_from,
+        date_to=date_to,
+        employee_id=employee_id,
+        project_id=project_id,
+    )
+
+
+@router.get("/intelligence/queue", response_model=ProcessingQueueResponse)
+def get_processing_queue(
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> ProcessingQueueResponse:
+    return intelligence_service.get_processing_queue_for_admin(db, admin_user=admin_user)
+
+
+@router.get("/intelligence/findings", response_model=PaginatedUnifiedFindingsResponse)
+def list_unified_findings(
+    source_kind: str | None = Query(default=None),
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
+    recording_id: uuid.UUID | None = Query(default=None),
+    customer_id: uuid.UUID | None = Query(default=None),
+    employee_id: uuid.UUID | None = Query(default=None),
+    project_id: uuid.UUID | None = Query(default=None),
+    property_unit_id: uuid.UUID | None = Query(default=None),
+    category: str | None = Query(default=None),
+    priority: str | None = Query(default=None),
+    review_status: str | None = Query(default=None),
+    search: str | None = Query(default=None, max_length=120),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> PaginatedUnifiedFindingsResponse:
+    return intelligence_service.list_unified_findings_for_admin(
+        db,
+        admin_user=admin_user,
+        source_kind=source_kind,
+        date_from=date_from,
+        date_to=date_to,
+        recording_id=recording_id,
+        customer_id=customer_id,
+        employee_id=employee_id,
+        project_id=project_id,
+        property_unit_id=property_unit_id,
+        category=category,
+        priority=priority,
+        review_status=review_status,
+        search=search,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/intelligence/notifications", response_model=PaginatedNotificationsResponse)
+def list_admin_ai_notifications(
+    unread_only: bool = Query(default=False),
+    limit: int = Query(default=50, ge=1, le=200),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> PaginatedNotificationsResponse:
+    return intelligence_service.list_notifications_for_admin(
+        db, admin_user=admin_user, unread_only=unread_only, limit=limit
+    )
+
+
+@router.post(
+    "/intelligence/notifications/{notification_id}/read",
+    response_model=AdminNotificationResponse,
+)
+def mark_admin_ai_notification_read(
+    notification_id: uuid.UUID,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AdminNotificationResponse:
+    return intelligence_service.mark_notification_read_for_admin(
+        db, admin_user=admin_user, notification_id=notification_id
+    )
+
+
+@router.post("/intelligence/notifications/read-all")
+def mark_all_admin_ai_notifications_read(
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, int]:
+    cnt = intelligence_service.mark_all_notifications_read_for_admin(
+        db, admin_user=admin_user
+    )
+    return {"marked_read": cnt}
+
+
+@router.get("/intelligence/system-status", response_model=AiSystemStatusResponse)
+def get_ai_system_status(
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> AiSystemStatusResponse:
+    return intelligence_service.get_ai_system_status_for_admin(
+        db, admin_user=admin_user, settings=settings
+    )
+
+
+@router.get("/intelligence/preferences", response_model=CompanyAiPreferencesResponse)
+def get_ai_preferences(
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> CompanyAiPreferencesResponse:
+    return intelligence_service.get_company_ai_preferences_for_admin(
+        db, admin_user=admin_user, settings=settings
+    )
+
+
+@router.put("/intelligence/preferences", response_model=CompanyAiPreferencesResponse)
+def update_ai_preferences(
+    payload: CompanyAiPreferencesUpdateRequest,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> CompanyAiPreferencesResponse:
+    return intelligence_service.update_company_ai_preferences_for_admin(
+        db,
+        admin_user=admin_user,
+        payload=payload,
+        settings=settings,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.post(
+    "/recordings/{recording_id}/pipeline/run",
+    response_model=AiPipelineRunResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def run_complete_ai_pipeline(
+    recording_id: uuid.UUID,
+    request: Request,
+    payload: PipelineStartRequest | None = Body(default=None),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> AiPipelineRunResponse:
+    req = payload or PipelineStartRequest()
+    return pipeline_service.start_complete_pipeline_for_recording(
+        db,
+        admin_user=admin_user,
+        company_id=admin_user.company_id,
+        recording_id=recording_id,
+        requested_language=req.requested_language,
+        force_recompute=req.force_recompute,
+        trigger_source="MANUAL_PIPELINE",
+        settings=settings,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.get(
+    "/recordings/{recording_id}/pipeline",
+    response_model=AiPipelineRunResponse | None,
+)
+def get_recording_pipeline_status(
+    recording_id: uuid.UUID,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AiPipelineRunResponse | None:
+    return pipeline_service.get_latest_pipeline_for_recording_for_admin(
+        db, admin_user=admin_user, recording_id=recording_id
+    )
+
+
+@router.post(
+    "/pipeline-runs/{run_id}/retry",
+    response_model=AiPipelineRunResponse,
+)
+def retry_pipeline_stage(
+    run_id: uuid.UUID,
+    request: Request,
+    payload: PipelineRetryRequest | None = Body(default=None),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> AiPipelineRunResponse:
+    req = payload or PipelineRetryRequest()
+    return pipeline_service.retry_pipeline_stage_for_admin(
+        db,
+        admin_user=admin_user,
+        pipeline_run_id=run_id,
+        stage_name=req.stage_name,
+        settings=settings,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.post(
+    "/pipeline-runs/{run_id}/cancel",
+    response_model=AiPipelineRunResponse,
+)
+def cancel_pipeline_run(
+    run_id: uuid.UUID,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> AiPipelineRunResponse:
+    return pipeline_service.cancel_pipeline_run_for_admin(
+        db,
+        admin_user=admin_user,
+        pipeline_run_id=run_id,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.get("/recordings/{recording_id}/report", response_model=UnifiedAiReportResponse)
+def get_recording_unified_report(
+    recording_id: uuid.UUID,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> UnifiedAiReportResponse:
+    return intelligence_service.get_or_generate_unified_report_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        regenerate=False,
+        settings=settings,
+    )
+
+
+@router.post(
+    "/recordings/{recording_id}/report/generate",
+    response_model=UnifiedAiReportResponse,
+)
+def regenerate_recording_unified_report(
+    recording_id: uuid.UUID,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> UnifiedAiReportResponse:
+    return intelligence_service.get_or_generate_unified_report_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        regenerate=True,
+        settings=settings,
+    )
+
+
+@router.get("/recordings/{recording_id}/report/export")
+def export_recording_unified_report(
+    recording_id: uuid.UUID,
+    request: Request,
+    format: str = Query(default="txt"),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    body, ctype, filename = intelligence_service.export_unified_report_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        export_format=format,
+        settings=settings,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+    return Response(
+        content=body,
+        media_type=ctype,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post(
+    "/ingest",
+    response_model=AuthorizedRecordingIngestionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def ingest_authorized_business_recording(
+    request: Request,
+    file: UploadFile = File(...),
+    ingestion_provider: str = Form(...),
+    external_recording_id: str = Form(...),
+    title: str = Form(...),
+    consent_confirmed: bool = Form(...),
+    consent_reference: str | None = Form(default=None),
+    customer_id: uuid.UUID | None = Form(default=None),
+    employee_id: uuid.UUID | None = Form(default=None),
+    business_call_id: uuid.UUID | None = Form(default=None),
+    recorded_at: datetime | None = Form(default=None),
+    expected_sha256: str | None = Form(default=None),
+    start_pipeline: bool | None = Form(default=None),
+    requested_language: str = Form(default="auto"),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> AuthorizedRecordingIngestionResponse:
+    max_bytes = max(1, settings.max_audio_upload_mb) * 1024 * 1024
+    chunks: list[bytes] = []
+    total_read = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total_read += len(chunk)
+        if total_read > max_bytes:
+            await file.close()
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Audio upload exceeds maximum allowed limit of {settings.max_audio_upload_mb} MB.",
+            )
+        chunks.append(chunk)
+    await file.close()
+
+    return intelligence_service.ingest_authorized_business_recording(
+        db,
+        admin_user=admin_user,
+        settings=settings,
+        file_bytes=b"".join(chunks),
+        original_filename=file.filename,
+        declared_mime=file.content_type,
+        ingestion_provider=ingestion_provider,
+        external_recording_id=external_recording_id,
+        title=title,
+        consent_confirmed=consent_confirmed,
+        consent_reference=consent_reference,
+        customer_id=customer_id,
+        employee_id=employee_id,
+        business_call_id=business_call_id,
+        recorded_at=recorded_at,
+        expected_sha256=expected_sha256,
+        start_pipeline=start_pipeline,
+        requested_language=requested_language,
         ip_address=get_client_ip(request),
         user_agent=get_user_agent(request),
     )

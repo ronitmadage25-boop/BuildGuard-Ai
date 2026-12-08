@@ -3,6 +3,9 @@ import type {
   ActivationTokenIssueResponse,
   ActivationTokenValidateResponse,
   AdminDashboardSummary,
+  AdminNotificationItem,
+  AiPipelineRunItem,
+  AiSystemStatusResponse,
   ApprovalStatus,
   AudioRecordingDetailItem,
   AudioRecordingItem,
@@ -16,6 +19,7 @@ import type {
   CallingSummaryResponse,
   CallRecordingSummaryItem,
   CallStatus,
+  CompanyAiPreferencesItem,
   ConstructionMediaItem,
   ConversationAnalysisFindingItem,
   ConversationAnalysisJobItem,
@@ -26,6 +30,10 @@ import type {
   OfficeNetworkItem,
   OfficeNetworkListResponse,
   OllamaHealthResponse,
+  PaginatedNotificationsResponse,
+  PaginatedUnifiedFindingsResponse,
+  PipelineStageName,
+  ProcessingQueueResponse,
   RecordingAnalysisWorkspaceResponse,
   RecordingDiarizationWorkspaceResponse,
   RecordingStatus,
@@ -36,6 +44,9 @@ import type {
   SpeakerTimelineKind,
   TelephonyConfigItem,
   TelephonyConfigUpdatePayload,
+  UnifiedAiReportItem,
+  UnifiedIntelligenceOverviewResponse,
+  UnifiedReportExportFormat,
   ConstructionStatus,
   ConstructionUpdateCreatePayload,
   ConstructionUpdateItem,
@@ -1302,6 +1313,7 @@ export const transcriptionApi = {
       recordedAt?: string
       notes?: string
       startTranscription?: boolean
+      runCompletePipeline?: boolean
       requestedLanguage?: string
     },
     onProgress?: (percent: number) => void,
@@ -1316,6 +1328,9 @@ export const transcriptionApi = {
       if (payload.recordedAt) fd.append('recorded_at', payload.recordedAt)
       if (payload.notes?.trim()) fd.append('notes', payload.notes.trim())
       fd.append('start_transcription', String(payload.startTranscription ?? true))
+      if (payload.runCompletePipeline !== undefined) {
+        fd.append('run_complete_pipeline', String(payload.runCompletePipeline))
+      }
       fd.append('requested_language', payload.requestedLanguage?.trim() || 'auto')
       return fd
     }
@@ -1670,6 +1685,180 @@ export const transcriptionApi = {
     return apiRequest<PropertyPriceVerificationJobItem>(
       `/api/v1/ai/transcription/price-verification-jobs/${jobId}/retry`,
       { method: 'POST' },
+    )
+  },
+
+  // Phase 6.5: Unified Intelligence Center, Pipeline Orchestration, Notifications & Reports
+  getIntelligenceOverview(params?: {
+    date_from?: string
+    date_to?: string
+    employee_id?: string
+    project_id?: string
+  }): Promise<UnifiedIntelligenceOverviewResponse> {
+    const qs = buildQuery({
+      date_from: params?.date_from,
+      date_to: params?.date_to,
+      employee_id: params?.employee_id,
+      project_id: params?.project_id,
+    })
+    return apiRequest<UnifiedIntelligenceOverviewResponse>(
+      `/api/v1/ai/transcription/intelligence/overview${qs}`,
+      { method: 'GET' },
+    )
+  },
+
+  getProcessingQueue(): Promise<ProcessingQueueResponse> {
+    return apiRequest<ProcessingQueueResponse>(
+      '/api/v1/ai/transcription/intelligence/queue',
+      { method: 'GET' },
+    )
+  },
+
+  listUnifiedFindings(params?: {
+    source_kind?: string
+    date_from?: string
+    date_to?: string
+    recording_id?: string
+    customer_id?: string
+    employee_id?: string
+    project_id?: string
+    category?: string
+    priority?: string
+    review_status?: string
+    search?: string
+    page?: number
+    page_size?: number
+  }): Promise<PaginatedUnifiedFindingsResponse> {
+    const qs = buildQuery(params ?? {})
+    return apiRequest<PaginatedUnifiedFindingsResponse>(
+      `/api/v1/ai/transcription/intelligence/findings${qs}`,
+      { method: 'GET' },
+    )
+  },
+
+  listNotifications(params?: {
+    unread_only?: boolean
+    limit?: number
+  }): Promise<PaginatedNotificationsResponse> {
+    const qs = buildQuery(params ?? {})
+    return apiRequest<PaginatedNotificationsResponse>(
+      `/api/v1/ai/transcription/intelligence/notifications${qs}`,
+      { method: 'GET' },
+    )
+  },
+
+  markNotificationRead(notificationId: string): Promise<AdminNotificationItem> {
+    return apiRequest<AdminNotificationItem>(
+      `/api/v1/ai/transcription/intelligence/notifications/${notificationId}/read`,
+      { method: 'POST' },
+    )
+  },
+
+  markAllNotificationsRead(): Promise<{ marked_read: number }> {
+    return apiRequest<{ marked_read: number }>(
+      '/api/v1/ai/transcription/intelligence/notifications/read-all',
+      { method: 'POST' },
+    )
+  },
+
+  getSystemStatus(): Promise<AiSystemStatusResponse> {
+    return apiRequest<AiSystemStatusResponse>(
+      '/api/v1/ai/transcription/intelligence/system-status',
+      { method: 'GET' },
+    )
+  },
+
+  getPreferences(): Promise<CompanyAiPreferencesItem> {
+    return apiRequest<CompanyAiPreferencesItem>(
+      '/api/v1/ai/transcription/intelligence/preferences',
+      { method: 'GET' },
+    )
+  },
+
+  updatePreferences(
+    payload: Partial<
+      Pick<
+        CompanyAiPreferencesItem,
+        | 'auto_run_pipeline_on_manual_upload'
+        | 'auto_run_pipeline_on_authorized_ingestion'
+        | 'auto_generate_unified_report'
+        | 'auto_notify_on_completion'
+        | 'notify_only_high_priority_findings'
+        | 'max_active_pipelines_per_company'
+      >
+    >,
+  ): Promise<CompanyAiPreferencesItem> {
+    return apiRequest<CompanyAiPreferencesItem>(
+      '/api/v1/ai/transcription/intelligence/preferences',
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    )
+  },
+
+  runCompletePipeline(
+    recordingId: string,
+    payload?: { requested_language?: string; force_recompute?: boolean },
+  ): Promise<AiPipelineRunItem> {
+    return apiRequest<AiPipelineRunItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/pipeline/run`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload ?? { requested_language: 'auto', force_recompute: false }),
+      },
+    )
+  },
+
+  getPipelineStatus(recordingId: string): Promise<AiPipelineRunItem | null> {
+    return apiRequest<AiPipelineRunItem | null>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/pipeline`,
+      { method: 'GET' },
+    )
+  },
+
+  retryPipelineStage(
+    runId: string,
+    stageName?: PipelineStageName,
+  ): Promise<AiPipelineRunItem> {
+    return apiRequest<AiPipelineRunItem>(
+      `/api/v1/ai/transcription/pipeline-runs/${runId}/retry`,
+      {
+        method: 'POST',
+        body: JSON.stringify(stageName ? { stage_name: stageName } : {}),
+      },
+    )
+  },
+
+  cancelPipelineRun(runId: string): Promise<AiPipelineRunItem> {
+    return apiRequest<AiPipelineRunItem>(
+      `/api/v1/ai/transcription/pipeline-runs/${runId}/cancel`,
+      { method: 'POST' },
+    )
+  },
+
+  getUnifiedReport(recordingId: string): Promise<UnifiedAiReportItem> {
+    return apiRequest<UnifiedAiReportItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/report`,
+      { method: 'GET' },
+    )
+  },
+
+  regenerateUnifiedReport(recordingId: string): Promise<UnifiedAiReportItem> {
+    return apiRequest<UnifiedAiReportItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/report/generate`,
+      { method: 'POST' },
+    )
+  },
+
+  downloadUnifiedReport(
+    recordingId: string,
+    format: UnifiedReportExportFormat,
+    fallbackFilename?: string,
+  ): Promise<void> {
+    return downloadAuthorizedFile(
+      `/api/v1/ai/transcription/recordings/${recordingId}/report/export?format=${format}`,
+      fallbackFilename || `buildguard_ai_report_${recordingId}.${format}`,
     )
   },
 }
