@@ -762,6 +762,17 @@ def update_property_price(
     )
     db.add(history)
 
+    from app.modules.transcription.price_verification_service import (
+        mark_price_verifications_stale_for_unit,
+    )
+
+    mark_price_verifications_stale_for_unit(
+        db,
+        unit_id=unit.id,
+        company_id=admin_user.company_id,
+        reason=f"Approved pricing updated to version v{unit.pricing_version}; re-run price verification.",
+    )
+
     record_audit_log(
         db,
         company_id=admin_user.company_id,

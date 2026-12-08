@@ -63,6 +63,11 @@ def db_session_factory(test_engine) -> Generator[sessionmaker[Session], None, No
         conn.execute(
             text(
                 "TRUNCATE TABLE "
+                "price_verification_findings, "
+                "extracted_monetary_statements, "
+                "price_verification_property_matches, "
+                "price_verification_results, "
+                "property_price_verification_jobs, "
                 "conversation_analysis_findings, "
                 "conversation_analysis_results, "
                 "conversation_analysis_jobs, "

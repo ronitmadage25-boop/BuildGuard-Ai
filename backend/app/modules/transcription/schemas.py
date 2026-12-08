@@ -120,6 +120,12 @@ class AudioRecordingResponse(BaseModel):
     analysis_is_stale: bool = False
     latest_analysis_job: ConversationAnalysisJobResponse | None = None
 
+    price_verification_status: str = "NOT_STARTED"
+    price_verification_outcome: str | None = None
+    price_verification_priority: str | None = None
+    price_verification_is_stale: bool = False
+    price_discrepancy_count: int | None = None
+
 
 class AudioRecordingDetailResponse(AudioRecordingResponse):
     jobs: list[TranscriptionJobResponse] = Field(default_factory=list)
@@ -159,6 +165,10 @@ class TranscriptionOverviewResponse(BaseModel):
     analysis_completed_count: int = 0
     analysis_high_priority_count: int = 0
     analysis_active_jobs: int = 0
+    price_verification_enabled: bool = True
+    price_verification_completed_count: int = 0
+    price_discrepancy_high_count: int = 0
+    price_verification_active_jobs: int = 0
 
 
 class TranscriptionStartRequest(BaseModel):

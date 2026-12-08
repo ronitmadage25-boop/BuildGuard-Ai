@@ -120,6 +120,10 @@ class Settings(BaseSettings):
     analysis_rule_version: str = "rules-v1.0"
     analysis_prompt_version: str = "prompt-v1.0"
 
+    # Phase 6.4: Database-Grounded Property Price Verification
+    price_verification_enabled: bool = True
+    price_variance_review_threshold_percent: float = 0.5
+
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_ROOT / ".env"),
         env_file_encoding="utf-8",

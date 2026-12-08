@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -14,6 +15,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -171,6 +173,16 @@ class AudioRecording(Base):
         back_populates="audio_recording",
         cascade="all, delete-orphan",
         order_by="desc(ConversationAnalysisResult.created_at)",
+    )
+    price_verification_jobs: Mapped[list[PropertyPriceVerificationJob]] = relationship(
+        back_populates="audio_recording",
+        cascade="all, delete-orphan",
+        order_by="desc(PropertyPriceVerificationJob.created_at)",
+    )
+    price_verification_results: Mapped[list[PriceVerificationResult]] = relationship(
+        back_populates="audio_recording",
+        cascade="all, delete-orphan",
+        order_by="desc(PriceVerificationResult.created_at)",
     )
 
     __table_args__ = (
@@ -1081,6 +1093,9 @@ class ConversationAnalysisResult(Base):
     mentioned_amounts_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
         JSONB, nullable=True
     )
+    discussed_properties_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB, nullable=True
+    )
     commitments_json: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     quality_warnings_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
         JSONB, nullable=True
@@ -1232,5 +1247,531 @@ class ConversationAnalysisFinding(Base):
         CheckConstraint(
             "start_seconds >= 0 AND end_seconds >= start_seconds",
             name="analysis_findings_time_bounds_valid",
+        ),
+    )
+
+
+class PropertyPriceVerificationJob(Base):
+    """Durable job record for Phase 6.4 property matching & ledger price verification."""
+
+    __tablename__ = "property_price_verification_jobs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    conversation_analysis_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("conversation_analysis_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    transcription_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transcription_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    requested_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="QUEUED", server_default="QUEUED"
+    )
+    attempt_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3, server_default="3"
+    )
+    worker_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+
+    queued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    processing_duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    audio_recording: Mapped[AudioRecording] = relationship(
+        back_populates="price_verification_jobs"
+    )
+    result: Mapped["PriceVerificationResult | None"] = relationship(
+        back_populates="job", cascade="all, delete-orphan", uselist=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED')",
+            name="price_verify_jobs_status_valid",
+        ),
+        CheckConstraint(
+            "attempt_number >= 1 AND max_attempts >= 1",
+            name="price_verify_jobs_attempts_valid",
+        ),
+        Index(
+            "uq_price_verify_jobs_one_active_per_recording",
+            "audio_recording_id",
+            unique=True,
+            postgresql_where=text("status IN ('QUEUED', 'PROCESSING')"),
+        ),
+    )
+
+
+class PriceVerificationResult(Base):
+    """Persisted versioned snapshot of Phase 6.4 property matching & price discrepancy audit."""
+
+    __tablename__ = "price_verification_results"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    verification_job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("property_price_verification_jobs.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    analysis_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("conversation_analysis_results.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    transcription_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("transcription_results.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    diarization_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("speaker_diarization_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    overall_outcome: Mapped[str] = mapped_column(String(40), nullable=False)
+    matching_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    review_priority: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="LOW", server_default="LOW"
+    )
+    comparison_date_used: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    comparison_date_source: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="MISSING", server_default="MISSING"
+    )
+    property_inventory_count_snapshot: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    limitations_json: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    summary_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+
+    is_stale: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    stale_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    audio_recording: Mapped[AudioRecording] = relationship(
+        back_populates="price_verification_results"
+    )
+    job: Mapped[PropertyPriceVerificationJob] = relationship(back_populates="result")
+    property_matches: Mapped[list["PriceVerificationPropertyMatch"]] = relationship(
+        back_populates="verification_result",
+        cascade="all, delete-orphan",
+        order_by="PriceVerificationPropertyMatch.created_at",
+    )
+    monetary_statements: Mapped[list["ExtractedMonetaryStatement"]] = relationship(
+        back_populates="verification_result",
+        cascade="all, delete-orphan",
+        order_by="ExtractedMonetaryStatement.start_seconds",
+    )
+    findings: Mapped[list["PriceVerificationFinding"]] = relationship(
+        back_populates="verification_result",
+        cascade="all, delete-orphan",
+        order_by="PriceVerificationFinding.created_at",
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "overall_outcome IN ('PRICE_MATCHED', 'POTENTIAL_OVERQUOTE', "
+            "'POTENTIAL_UNAUTHORIZED_DISCOUNT', 'UNVERIFIED_ADDITIONAL_CHARGE', "
+            "'AMBIGUOUS_PROPERTY', 'INSUFFICIENT_PRICE_EVIDENCE', "
+            "'HISTORICAL_PRICE_UNAVAILABLE', 'NON_COMPARABLE_AMOUNTS', 'NEEDS_ADMIN_VERIFICATION')",
+            name="price_verify_results_outcome_valid",
+        ),
+        CheckConstraint(
+            "matching_status IN ('EXACT_MATCH', 'ADMIN_VERIFIED_MATCH', "
+            "'MULTIPLE_CANDIDATES', 'NO_MATCH', 'INSUFFICIENT_INFORMATION')",
+            name="price_verify_results_match_status_valid",
+        ),
+        CheckConstraint(
+            "review_priority IN ('NONE', 'LOW', 'MEDIUM', 'HIGH')",
+            name="price_verify_results_priority_valid",
+        ),
+    )
+
+
+class PriceVerificationPropertyMatch(Base):
+    """Company-scoped property matching candidate/confirmation record."""
+
+    __tablename__ = "price_verification_property_matches"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    verification_result_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("price_verification_results.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    property_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("property_units.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    match_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    match_method: Mapped[str] = mapped_column(String(64), nullable=False)
+    is_admin_confirmed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    admin_confirmed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    admin_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    discussed_project_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    discussed_project_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    discussed_wing_or_tower: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    discussed_floor_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    discussed_unit_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    discussed_configuration: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    discussed_carpet_area: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    candidate_units_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    matching_evidence_json: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    verification_result: Mapped[PriceVerificationResult] = relationship(
+        back_populates="property_matches"
+    )
+
+
+class ExtractedMonetaryStatement(Base):
+    """Normalized monetary mention extracted from transcript with admin verification controls."""
+
+    __tablename__ = "extracted_monetary_statements"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    verification_result_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("price_verification_results.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    property_match_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("price_verification_property_matches.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    speaker_label: Mapped[str] = mapped_column(String(64), nullable=False)
+    verified_speaker_role: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    evidence_segment_ids_json: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    evidence_segment_indices_json: Mapped[list[int]] = mapped_column(JSONB, nullable=False)
+    start_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    end_seconds: Mapped[float] = mapped_column(Float, nullable=False)
+    exact_quote: Mapped[str] = mapped_column(Text, nullable=False)
+
+    raw_amount_text: Mapped[str] = mapped_column(String(200), nullable=False)
+    currency: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="INR", server_default="INR"
+    )
+    normalized_amount_inr: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    range_min_inr: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    range_max_inr: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    parsed_unit_scale: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    classification: Mapped[str] = mapped_column(String(48), nullable=False)
+    recipient_or_purpose: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    context_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+    is_negated_or_hypothetical: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    is_corrupted_or_uncertain: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    uncertainty_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    admin_verified_amount_inr: Mapped[Decimal | None] = mapped_column(
+        Numeric(14, 2), nullable=True
+    )
+    admin_verified_classification: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    is_excluded_from_comparison: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    corrected_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    corrected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    correction_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    verification_result: Mapped[PriceVerificationResult] = relationship(
+        back_populates="monetary_statements"
+    )
+
+
+class PriceVerificationFinding(Base):
+    """Deterministic database-grounded price variance finding & administrator decision."""
+
+    __tablename__ = "price_verification_findings"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    verification_result_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("price_verification_results.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    audio_recording_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audio_recordings.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    property_match_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("price_verification_property_matches.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    monetary_statement_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("extracted_monetary_statements.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    linked_analysis_finding_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("conversation_analysis_findings.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    property_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("property_units.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    pricing_history_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("property_price_history.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    pricing_version_used: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pricing_effective_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    approved_base_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    verified_additional_charges: Mapped[Decimal | None] = mapped_column(
+        Numeric(14, 2), nullable=True
+    )
+    verified_applicable_taxes: Mapped[Decimal | None] = mapped_column(
+        Numeric(14, 2), nullable=True
+    )
+    verified_authorized_discount: Mapped[Decimal | None] = mapped_column(
+        Numeric(14, 2), nullable=True
+    )
+    expected_deal_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    quoted_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    unexplained_difference: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    variance_percentage: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True)
+    currency: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="INR", server_default="INR"
+    )
+
+    outcome: Mapped[str] = mapped_column(String(40), nullable=False)
+    review_priority: Mapped[str] = mapped_column(String(16), nullable=False)
+
+    evidence_segment_ids_json: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    evidence_segment_indices_json: Mapped[list[int]] = mapped_column(JSONB, nullable=False)
+    exact_quote: Mapped[str | None] = mapped_column(Text, nullable=True)
+    speaker_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    verified_speaker_role: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    start_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    end_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    legitimate_interpretations_json: Mapped[list[str] | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    booking_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("bookings.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    booking_variance_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    review_status: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        default="PENDING_REVIEW",
+        server_default="PENDING_REVIEW",
+    )
+    reviewed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    admin_review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    verification_result: Mapped[PriceVerificationResult] = relationship(
+        back_populates="findings"
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "outcome IN ('PRICE_MATCHED', 'POTENTIAL_OVERQUOTE', "
+            "'POTENTIAL_UNAUTHORIZED_DISCOUNT', 'UNVERIFIED_ADDITIONAL_CHARGE', "
+            "'AMBIGUOUS_PROPERTY', 'INSUFFICIENT_PRICE_EVIDENCE', "
+            "'HISTORICAL_PRICE_UNAVAILABLE', 'NON_COMPARABLE_AMOUNTS', 'NEEDS_ADMIN_VERIFICATION')",
+            name="price_verify_findings_outcome_valid",
+        ),
+        CheckConstraint(
+            "review_priority IN ('LOW', 'MEDIUM', 'HIGH')",
+            name="price_verify_findings_priority_valid",
+        ),
+        CheckConstraint(
+            "review_status IN ('PENDING_REVIEW', 'CONFIRMED_PRICE_DISCREPANCY', "
+            "'AUTHORIZED_DIFFERENCE', 'FALSE_POSITIVE', 'INSUFFICIENT_EVIDENCE', 'RESOLVED')",
+            name="price_verify_findings_review_status_valid",
         ),
     )

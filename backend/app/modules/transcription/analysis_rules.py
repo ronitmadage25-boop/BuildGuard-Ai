@@ -119,8 +119,13 @@ _RULES: tuple[_RulePattern, ...] = (
 )
 
 _NEGATION_GUARD_RE = re.compile(
-    r"(\bdo\s+not\s+(?:transfer|send|pay|give)\b|\bdon'?t\s+(?:transfer|send|pay|give)\b|\bnever\s+(?:transfer|send|pay)\b|"
-    r"\bmat\s+(?:bhejo|do|karo)\b|\bnahi\s+(?:bhejna|dena)\b|\bnako\b|मत\s*(?:भेज|दे)|नहीं\s*(?:भेज|दे)|"
+    r"(\bdo\s+not\s+(?:transfer|send|pay|give|accept|take|make)\b|"
+    r"\bdon'?t\s+(?:transfer|send|pay|give|accept|take|make)\b|"
+    r"\bnever\s+(?:transfer|send|pay|give|accept|take|make)\b|"
+    r"\b(?:must|should)\s+not\s+(?:transfer|send|pay|give|accept)\b|"
+    r"\bunder\s+no\s+circumstances\b|"
+    r"\bmat\s+(?:bhejo|do|karo|dena|bhejna)\b|\bnahi\s+(?:bhejna|dena|karna)\b|\bnako\b|"
+    r"मत\s*(?:भेज|दे|कर)|नहीं\s*(?:भेज|दे|कर)|नाही\s*(?:देऊ|पाठवू)|"
     r"पाठवू\s*नका|देऊ\s*नका|strictly\s+prohibited|illegal|not\s+allowed)",
     re.IGNORECASE,
 )

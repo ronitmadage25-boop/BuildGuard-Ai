@@ -181,6 +181,7 @@ def _result_to_schema(
         conversation_overview=res.conversation_overview,
         discussed_requirements=list(res.discussed_requirements_json or []),
         mentioned_amounts=list(res.mentioned_amounts_json or []),
+        discussed_properties=list(res.discussed_properties_json or []),
         commitments=list(res.commitments_json or []),
         quality_warnings=list(res.quality_warnings_json or []),
         limitations=list(res.limitations_json or []),
@@ -329,6 +330,16 @@ def add_transcript_correction_for_admin(
         recording_id=recording_id,
         company_id=admin_user.company_id,
         reason="Administrator added verified transcript correction.",
+    )
+    from app.modules.transcription.price_verification_service import (
+        mark_price_verifications_stale_for_recording,
+    )
+
+    mark_price_verifications_stale_for_recording(
+        db,
+        recording_id=recording_id,
+        company_id=admin_user.company_id,
+        reason="Verified transcript correction added; re-run price verification.",
     )
     record_audit_log(
         db,
@@ -1047,6 +1058,7 @@ def process_claimed_analysis_job(
             conversation_overview=output.conversation_overview,
             discussed_requirements_json=output.discussed_requirements,
             mentioned_amounts_json=output.mentioned_amounts,
+            discussed_properties_json=output.discussed_properties,
             commitments_json=output.commitments,
             quality_warnings_json=output.quality_warnings,
             limitations_json=output.limitations,
@@ -1091,6 +1103,17 @@ def process_claimed_analysis_job(
         job.heartbeat_at = job.completed_at
         job.processing_duration_seconds = elapsed
         job.error_message = None
+
+        from app.modules.transcription.price_verification_service import (
+            mark_price_verifications_stale_for_recording,
+        )
+
+        mark_price_verifications_stale_for_recording(
+            db,
+            recording_id=rec.id,
+            company_id=job.company_id,
+            reason="New Phase 6.3 contextual analysis completed; re-run price verification.",
+        )
 
         record_audit_log(
             db,

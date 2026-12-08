@@ -26,7 +26,12 @@ from app.core.storage import build_audio_range_response
 from app.db.session import get_db
 from app.modules.identity.dependencies import get_client_ip, get_user_agent, require_admin
 from app.modules.identity.models import User
-from app.modules.transcription import analysis_service, diarization_service, service
+from app.modules.transcription import (
+    analysis_service,
+    diarization_service,
+    price_verification_service,
+    service,
+)
 from app.modules.transcription.analysis_schemas import (
     ConversationAnalysisFindingResponse,
     ConversationAnalysisJobResponse,
@@ -35,6 +40,16 @@ from app.modules.transcription.analysis_schemas import (
     RecordingAnalysisWorkspaceResponse,
     TranscriptCorrectionCreateRequest,
     TranscriptCorrectionResponse,
+)
+from app.modules.transcription.price_verification_schemas import (
+    MonetaryStatementCorrectionRequest,
+    PriceFindingReviewUpdateRequest,
+    PriceVerificationFindingResponse,
+    PriceVerificationResultResponse,
+    PriceVerificationStartRequest,
+    PropertyMatchConfirmRequest,
+    PropertyPriceVerificationJobResponse,
+    RecordingPriceVerificationWorkspaceResponse,
 )
 from app.modules.transcription.audio_pipeline import build_normalized_wav_playback_bytes
 from app.modules.transcription.diarization_schemas import (
@@ -686,6 +701,158 @@ def create_transcript_correction(
         admin_user=admin_user,
         recording_id=recording_id,
         payload=payload,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 6.4: Database-Grounded Property Price Verification & Audit Review
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/recordings/{recording_id}/price-verification",
+    response_model=RecordingPriceVerificationWorkspaceResponse,
+)
+def get_recording_price_verification_workspace(
+    recording_id: uuid.UUID,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> RecordingPriceVerificationWorkspaceResponse:
+    return price_verification_service.get_price_verification_workspace_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        settings=settings,
+    )
+
+
+@router.post(
+    "/recordings/{recording_id}/price-verification/jobs",
+    response_model=PropertyPriceVerificationJobResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def start_recording_price_verification(
+    recording_id: uuid.UUID,
+    request: Request,
+    payload: PriceVerificationStartRequest | None = Body(default=None),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PropertyPriceVerificationJobResponse:
+    req = payload or PriceVerificationStartRequest()
+    return price_verification_service.start_price_verification_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        payload=req,
+        settings=settings,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.post(
+    "/recordings/{recording_id}/price-verification/property-match",
+    response_model=PriceVerificationResultResponse,
+)
+def confirm_recording_property_match(
+    recording_id: uuid.UUID,
+    payload: PropertyMatchConfirmRequest,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PriceVerificationResultResponse:
+    return price_verification_service.confirm_property_match_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        payload=payload,
+        settings=settings,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.patch(
+    "/recordings/{recording_id}/price-verification/statements/{statement_id}",
+    response_model=PriceVerificationResultResponse,
+)
+def correct_extracted_monetary_statement(
+    recording_id: uuid.UUID,
+    statement_id: uuid.UUID,
+    payload: MonetaryStatementCorrectionRequest,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PriceVerificationResultResponse:
+    return price_verification_service.correct_monetary_statement_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        statement_id=statement_id,
+        payload=payload,
+        settings=settings,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.patch(
+    "/recordings/{recording_id}/price-verification/findings/{finding_id}",
+    response_model=PriceVerificationFindingResponse,
+)
+def review_price_verification_finding(
+    recording_id: uuid.UUID,
+    finding_id: uuid.UUID,
+    payload: PriceFindingReviewUpdateRequest,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> PriceVerificationFindingResponse:
+    return price_verification_service.review_price_finding_for_admin(
+        db,
+        admin_user=admin_user,
+        recording_id=recording_id,
+        finding_id=finding_id,
+        payload=payload,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.get(
+    "/price-verification-jobs/{job_id}",
+    response_model=PropertyPriceVerificationJobResponse,
+)
+def get_price_verification_job_status(
+    job_id: uuid.UUID,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> PropertyPriceVerificationJobResponse:
+    return price_verification_service.get_price_verification_job_for_admin(
+        db, admin_user=admin_user, job_id=job_id
+    )
+
+
+@router.post(
+    "/price-verification-jobs/{job_id}/retry",
+    response_model=PropertyPriceVerificationJobResponse,
+)
+def retry_price_verification_job(
+    job_id: uuid.UUID,
+    request: Request,
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> PropertyPriceVerificationJobResponse:
+    return price_verification_service.retry_price_verification_job_for_admin(
+        db,
+        admin_user=admin_user,
+        job_id=job_id,
         ip_address=get_client_ip(request),
         user_agent=get_user_agent(request),
     )

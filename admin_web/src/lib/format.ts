@@ -10,7 +10,10 @@ import type {
   LeadPriority,
   LeadStatus,
   MilestoneStatus,
+  PriceFindingReviewStatus,
+  PriceVerificationOutcome,
   ProjectStatus,
+  PropertyMatchStatus,
   RecordingStatus,
   SpeakerRole,
   TranscriptionJobStatus,
@@ -403,4 +406,78 @@ export const FINDING_REVIEW_STATUS_META: Record<
   FALSE_POSITIVE: { label: 'False Positive', tone: 'neutral' },
   INSUFFICIENT_EVIDENCE: { label: 'Insufficient Evidence', tone: 'neutral' },
   RESOLVED: { label: 'Resolved', tone: 'success' },
+}
+
+export const PRICE_OUTCOME_META: Record<
+  PriceVerificationOutcome,
+  { label: string; tone: BadgeTone }
+> = {
+  PRICE_MATCHED: { label: 'Price Matched', tone: 'success' },
+  POTENTIAL_OVERQUOTE: { label: 'Potential Overquote', tone: 'error' },
+  POTENTIAL_UNAUTHORIZED_DISCOUNT: {
+    label: 'Unauthorized Discount?',
+    tone: 'error',
+  },
+  UNVERIFIED_ADDITIONAL_CHARGE: {
+    label: 'Unverified Charge',
+    tone: 'warning',
+  },
+  AMBIGUOUS_PROPERTY: { label: 'Ambiguous Property', tone: 'warning' },
+  INSUFFICIENT_PRICE_EVIDENCE: {
+    label: 'Insufficient Price Data',
+    tone: 'neutral',
+  },
+  HISTORICAL_PRICE_UNAVAILABLE: {
+    label: 'Historical Price Missing',
+    tone: 'warning',
+  },
+  NON_COMPARABLE_AMOUNTS: { label: 'Non-Comparable Quote', tone: 'warning' },
+  NEEDS_ADMIN_VERIFICATION: {
+    label: 'Needs Audio Verification',
+    tone: 'warning',
+  },
+}
+
+export const PROPERTY_MATCH_STATUS_META: Record<
+  PropertyMatchStatus,
+  { label: string; tone: BadgeTone }
+> = {
+  EXACT_MATCH: { label: 'Exact Property Match', tone: 'success' },
+  ADMIN_VERIFIED_MATCH: { label: 'Admin Verified Property', tone: 'primary' },
+  MULTIPLE_CANDIDATES: { label: 'Multiple Candidates', tone: 'warning' },
+  NO_MATCH: { label: 'No Matching Unit', tone: 'error' },
+  INSUFFICIENT_INFORMATION: { label: 'Property Unspecified', tone: 'neutral' },
+}
+
+export const PRICE_FINDING_REVIEW_META: Record<
+  PriceFindingReviewStatus,
+  { label: string; tone: BadgeTone }
+> = {
+  PENDING_REVIEW: { label: 'Pending Review', tone: 'warning' },
+  CONFIRMED_PRICE_DISCREPANCY: {
+    label: 'Confirmed Price Discrepancy',
+    tone: 'error',
+  },
+  AUTHORIZED_DIFFERENCE: { label: 'Authorized Difference', tone: 'primary' },
+  FALSE_POSITIVE: { label: 'False Positive', tone: 'neutral' },
+  INSUFFICIENT_EVIDENCE: { label: 'Insufficient Evidence', tone: 'neutral' },
+  RESOLVED: { label: 'Resolved', tone: 'success' },
+}
+
+export const MONETARY_CLASSIFICATION_LABELS: Record<string, string> = {
+  OFFICIAL_PROPERTY_PRICE: 'Official Price Mention',
+  SALESPERSON_QUOTED_PRICE: 'Salesperson Quoted Price',
+  CUSTOMER_BUDGET: 'Customer Budget',
+  NEGOTIATED_OFFER: 'Negotiated Offer',
+  FINAL_AGREED_DEAL_VALUE: 'Final Agreed Deal',
+  BOOKING_TOKEN: 'Booking Token',
+  INSTALLMENT: 'Installment',
+  LEGITIMATE_ADDITIONAL_CHARGE: 'Additional Charge',
+  AUTHORIZED_DISCOUNT: 'Discount Mention',
+  UNOFFICIAL_ADDITIONAL_PAYMENT: 'Unofficial Additional Pay',
+  PERSONAL_PAYMENT_REQUEST: 'Personal Payment Request',
+  HYPOTHETICAL_PRICE: 'Hypothetical / Question',
+  HISTORICAL_PRICE: 'Historical Price',
+  OTHER_PROPERTY_PRICE: 'Other Property Price',
+  QUOTED_THIRD_PARTY_STATEMENT: 'Third-Party Statement',
 }

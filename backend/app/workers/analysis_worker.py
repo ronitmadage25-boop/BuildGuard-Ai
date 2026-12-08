@@ -25,6 +25,12 @@ from app.modules.transcription.analysis_service import (
     recover_stale_analysis_jobs,
     update_analysis_job_heartbeat,
 )
+from app.modules.transcription.price_verification_service import (
+    claim_next_queued_price_verification_job,
+    process_claimed_price_verification_job,
+    recover_stale_price_verification_jobs,
+    update_price_verification_job_heartbeat,
+)
 from app.modules.transcription.worker_coordination import (
     acquire_heavy_ai_claim_xact_lock,
     is_heavy_ai_slot_busy,
@@ -59,6 +65,39 @@ def _process_with_heartbeat(job_id, stop_event: threading.Event) -> None:
             )
             logger.info(
                 "Finished analysis job=%s status=%s duration=%ss",
+                result_job.id,
+                result_job.status,
+                result_job.processing_duration_seconds,
+            )
+    finally:
+        heartbeat_stop.set()
+        hb_thread.join(timeout=2.0)
+
+
+def _process_price_verification_with_heartbeat(
+    job_id, stop_event: threading.Event
+) -> None:
+    settings = get_settings()
+    session_factory = get_session_factory()
+    heartbeat_stop = threading.Event()
+
+    def _beat() -> None:
+        while not heartbeat_stop.wait(timeout=30.0) and not stop_event.is_set():
+            try:
+                with session_factory() as hdb:
+                    update_price_verification_job_heartbeat(hdb, job_id=job_id)
+            except Exception:
+                logger.exception("Failed updating price verification heartbeat for job %s", job_id)
+
+    hb_thread = threading.Thread(target=_beat, daemon=True)
+    hb_thread.start()
+    try:
+        with session_factory() as pdb:
+            result_job = process_claimed_price_verification_job(
+                pdb, job_id=job_id, settings=settings
+            )
+            logger.info(
+                "Finished price verification job=%s status=%s duration=%ss",
                 result_job.id,
                 result_job.status,
                 result_job.processing_duration_seconds,
@@ -128,8 +167,13 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     with session_factory() as rdb:
                         rec_cnt = recover_stale_analysis_jobs(rdb, settings=settings)
-                        if rec_cnt:
-                            logger.warning("Recovered %d stale analysis job(s).", rec_cnt)
+                        pv_rec_cnt = recover_stale_price_verification_jobs(rdb, settings=settings)
+                        if rec_cnt or pv_rec_cnt:
+                            logger.warning(
+                                "Recovered %d stale analysis / %d stale price-verification job(s).",
+                                rec_cnt,
+                                pv_rec_cnt,
+                            )
                 except Exception:
                     logger.exception("Error while checking stale analysis jobs.")
                 last_recovery = now_mono
@@ -154,15 +198,32 @@ def main(argv: list[str] | None = None) -> int:
                     job = claim_next_queued_analysis_job(
                         cdb, worker_id=args.worker_id
                     )
+                    if job is not None:
+                        claimed_kind = "analysis"
+                    else:
+                        job = claim_next_queued_price_verification_job(
+                            cdb, worker_id=args.worker_id
+                        )
+                        claimed_kind = "price" if job is not None else ""
                 if job is None:
                     break
                 claimed_any = True
-                logger.info(
-                    "Claimed queued analysis job=%s recording=%s",
-                    job.id,
-                    job.audio_recording_id,
-                )
-                fut = executor.submit(_process_with_heartbeat, job.id, stop_event)
+                if claimed_kind == "analysis":
+                    logger.info(
+                        "Claimed queued analysis job=%s recording=%s",
+                        job.id,
+                        job.audio_recording_id,
+                    )
+                    fut = executor.submit(_process_with_heartbeat, job.id, stop_event)
+                else:
+                    logger.info(
+                        "Claimed queued price verification job=%s recording=%s",
+                        job.id,
+                        job.audio_recording_id,
+                    )
+                    fut = executor.submit(
+                        _process_price_verification_with_heartbeat, job.id, stop_event
+                    )
                 active_futures.add(fut)
 
             if args.once and not claimed_any and not active_futures:

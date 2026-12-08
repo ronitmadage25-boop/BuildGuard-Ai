@@ -32,6 +32,7 @@ import {
 } from '../lib/api'
 import {
   ANALYSIS_PRIORITY_META,
+  PRICE_OUTCOME_META,
   TRANSCRIPTION_JOB_STATUS_META,
   formatBytes,
   formatDateTime,
@@ -350,12 +351,12 @@ export function AiInsightsPage() {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold text-[#0F172A]">
-              AI Insights — Conversation Intelligence Studio
+              AI Insights — Conversation Intelligence &amp; Price Verification
             </h1>
-            <Badge tone="primary">Phase 6.3 · Whisper + Pyannote + Qwen3</Badge>
+            <Badge tone="primary">Phase 6.4 · Whisper + Pyannote + Qwen3 + Ledger</Badge>
           </div>
           <p className="mt-1 text-sm text-[#64748B]">
-            Private local speech-to-text, multi-speaker diarization, and evidence-grounded contextual risk analysis across Hindi, Marathi, Hinglish, and English calls.
+            Private local speech-to-text, speaker diarization, contextual compliance review, and PostgreSQL property price verification.
           </p>
         </div>
 
@@ -496,7 +497,7 @@ export function AiInsightsPage() {
               <p className="mt-1 truncate text-[11px] text-[#64748B]">
                 {(overview?.analysis_active_jobs ?? 0) > 0
                   ? `${overview?.analysis_active_jobs} queued/active`
-                  : `${overview?.analysis_high_priority_count ?? 0} high priority`}
+                  : `${overview?.analysis_high_priority_count ?? 0} high · ${overview?.price_discrepancy_high_count ?? 0} price flags`}
               </p>
             </Card>
           </StaggerCard>
@@ -916,6 +917,21 @@ export function AiInsightsPage() {
                                 {(rec.analysis_findings_count ?? 0) === 1 ? '' : 's'}
                                 {rec.analysis_is_stale ? ' · Stale' : ''}
                               </p>
+                              {rec.price_verification_outcome && (
+                                <Badge
+                                  tone={
+                                    PRICE_OUTCOME_META[
+                                      rec.price_verification_outcome
+                                    ].tone
+                                  }
+                                >
+                                  {
+                                    PRICE_OUTCOME_META[
+                                      rec.price_verification_outcome
+                                    ].label
+                                  }
+                                </Badge>
+                              )}
                             </div>
                           ) : rec.analysis_status === 'QUEUED' ||
                             rec.analysis_status === 'PROCESSING' ? (
@@ -1050,12 +1066,12 @@ export function AiInsightsPage() {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
               <ShieldAlert className="h-4 w-4 text-[#2563EB]" />
-              <span>Local Qwen3 Risk Analysis Active</span>
+              <span>Local Qwen3 Risk &amp; Ledger Verification Active</span>
             </div>
-            <Badge tone="primary">Active · Phase 6.3</Badge>
+            <Badge tone="primary">Active · Phase 6.4</Badge>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-[#475569]">
-            Local Ollama `qwen3:4b` reviews Hindi, Marathi, Hinglish, and English transcripts with evidence grounding and administrator review workflow. Official unit price verification arrives next in Phase 6.4.
+            Local Ollama `qwen3:4b` extracts multilingual property &amp; monetary statements, and Python backend math verifies quotations against immutable PostgreSQL pricing versions.
           </p>
         </Card>
       </div>

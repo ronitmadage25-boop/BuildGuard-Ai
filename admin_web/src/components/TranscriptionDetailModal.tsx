@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   AlertTriangle,
   Check,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
   RotateCcw,
   RotateCw,
+  Scale,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -24,6 +26,7 @@ import {
 } from 'lucide-react'
 
 import { ConversationAnalysisPanel } from './ConversationAnalysisPanel'
+import { PriceVerificationPanel } from './PriceVerificationPanel'
 import { SpeakerTimelinePanel } from './SpeakerTimelinePanel'
 import { Button } from './ui/Button'
 import { AlertBanner } from './ui/Feedback'
@@ -32,6 +35,7 @@ import { ApiError, transcriptionApi } from '../lib/api'
 import {
   ANALYSIS_CATEGORY_META,
   ANALYSIS_PRIORITY_META,
+  PRICE_OUTCOME_META,
   SPEAKER_ROLE_META,
   TRANSCRIPTION_JOB_STATUS_META,
   formatBytes,
@@ -45,6 +49,7 @@ import type {
   AudioRecordingDetailItem,
   ConversationAnalysisFindingItem,
   RecordingAnalysisWorkspaceResponse,
+  RecordingPriceVerificationWorkspaceResponse,
   TranscriptCorrectionItem,
   TranscriptExportFormat,
 } from '../types/api'
@@ -95,8 +100,9 @@ function TranscriptionDetailWorkspace({
   const [mediaDuration, setMediaDuration] = useState(0)
   const [playbackRate, setPlaybackRate] = useState(1)
 
+  const navigate = useNavigate()
   const [viewMode, setViewMode] = useState<
-    'speaker' | 'segments' | 'paragraph' | 'analysis'
+    'speaker' | 'segments' | 'paragraph' | 'analysis' | 'price'
   >('speaker')
   const [speakerFilter, setSpeakerFilter] = useState<string>('ALL')
   const [segmentQuery, setSegmentQuery] = useState('')
@@ -113,6 +119,8 @@ function TranscriptionDetailWorkspace({
   // Phase 6.3 contextual analysis & inline admin transcript corrections
   const [analysisWorkspace, setAnalysisWorkspace] =
     useState<RecordingAnalysisWorkspaceResponse | null>(null)
+  const [priceWorkspace, setPriceWorkspace] =
+    useState<RecordingPriceVerificationWorkspaceResponse | null>(null)
   const [analysisActionLoading, setAnalysisActionLoading] = useState(false)
   const [editingCorrectionIdx, setEditingCorrectionIdx] = useState<number | null>(
     null,
@@ -128,6 +136,15 @@ function TranscriptionDetailWorkspace({
     try {
       const ws = await transcriptionApi.getAnalysisWorkspace(id)
       setAnalysisWorkspace(ws)
+    } catch {
+      // Non-blocking background refresh
+    }
+  }, [])
+
+  const loadPriceWorkspace = useCallback(async (id: string) => {
+    try {
+      const pw = await transcriptionApi.getPriceVerificationWorkspace(id)
+      setPriceWorkspace(pw)
     } catch {
       // Non-blocking background refresh
     }
@@ -161,13 +178,17 @@ function TranscriptionDetailWorkspace({
 
     async function bootstrap() {
       try {
-        const [rec, ws] = await Promise.all([
+        const [rec, ws, pw] = await Promise.all([
           transcriptionApi.getRecording(recordingId),
           transcriptionApi.getAnalysisWorkspace(recordingId).catch(() => null),
+          transcriptionApi
+            .getPriceVerificationWorkspace(recordingId)
+            .catch(() => null),
         ])
         if (cancelled) return
         setDetail(rec)
         if (ws) setAnalysisWorkspace(ws)
+        if (pw) setPriceWorkspace(pw)
         setError(null)
         setLoading(false)
         if (!rec.latest_diarization_result) {
@@ -237,8 +258,10 @@ function TranscriptionDetailWorkspace({
   const activeDiarStatus = detail?.latest_diarization_job?.status
   const activeAnalysisStatus =
     analysisWorkspace?.status ?? detail?.latest_analysis_job?.status
+  const activePriceStatus =
+    priceWorkspace?.status ?? detail?.price_verification_status
 
-  // Live poll active transcription, diarization, OR Qwen3 analysis jobs every 2.5 seconds
+  // Live poll active transcription, diarization, analysis, OR price verification jobs every 2.5 seconds
   useEffect(() => {
     const txActive =
       activeTxStatus === 'QUEUED' || activeTxStatus === 'PROCESSING'
@@ -246,29 +269,40 @@ function TranscriptionDetailWorkspace({
       activeDiarStatus === 'QUEUED' || activeDiarStatus === 'PROCESSING'
     const analysisActive =
       activeAnalysisStatus === 'QUEUED' || activeAnalysisStatus === 'PROCESSING'
-    if (!txActive && !diarActive && !analysisActive) return
+    const priceActive =
+      activePriceStatus === 'QUEUED' || activePriceStatus === 'PROCESSING'
+    if (!txActive && !diarActive && !analysisActive && !priceActive) return
 
     const timer = window.setInterval(async () => {
       try {
-        const [refreshed, ws] = await Promise.all([
+        const [refreshed, ws, pw] = await Promise.all([
           transcriptionApi.getRecording(recordingId),
           transcriptionApi.getAnalysisWorkspace(recordingId).catch(() => null),
+          transcriptionApi
+            .getPriceVerificationWorkspace(recordingId)
+            .catch(() => null),
         ])
         setDetail(refreshed)
         if (ws) setAnalysisWorkspace(ws)
+        if (pw) setPriceWorkspace(pw)
         const nextTx = refreshed.latest_job?.status
         const nextDiar = refreshed.latest_diarization_job?.status
         const nextAnalysis = ws?.status ?? refreshed.latest_analysis_job?.status
+        const nextPrice = pw?.status ?? refreshed.price_verification_status
         if (
           (txActive && (nextTx === 'COMPLETED' || nextTx === 'FAILED')) ||
           (diarActive && (nextDiar === 'COMPLETED' || nextDiar === 'FAILED')) ||
           (analysisActive &&
-            (nextAnalysis === 'COMPLETED' || nextAnalysis === 'FAILED'))
+            (nextAnalysis === 'COMPLETED' || nextAnalysis === 'FAILED')) ||
+          (priceActive &&
+            (nextPrice === 'COMPLETED' || nextPrice === 'FAILED'))
         ) {
           if (refreshed.latest_diarization_result && diarActive) {
             setViewMode('speaker')
           } else if (analysisActive && nextAnalysis === 'COMPLETED') {
             setViewMode('analysis')
+          } else if (priceActive && nextPrice === 'COMPLETED') {
+            setViewMode('price')
           }
           onUpdated?.()
         }
@@ -278,7 +312,14 @@ function TranscriptionDetailWorkspace({
     }, 2500)
 
     return () => window.clearInterval(timer)
-  }, [recordingId, activeTxStatus, activeDiarStatus, activeAnalysisStatus, onUpdated])
+  }, [
+    recordingId,
+    activeTxStatus,
+    activeDiarStatus,
+    activeAnalysisStatus,
+    activePriceStatus,
+    onUpdated,
+  ])
 
   useEffect(() => {
     if (audioRef.current) {
@@ -1261,6 +1302,49 @@ function TranscriptionDetailWorkspace({
                     </p>
                   )}
                 </div>
+
+                {/* Phase 6.4 Property Price Verification Shortcut Card */}
+                <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Scale className="h-4 w-4 text-[#2563EB]" />
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-[#0F172A]">
+                        Phase 6.4 · Price Verification
+                      </h3>
+                    </div>
+                    {priceWorkspace?.latest_result ? (
+                      <Badge
+                        tone={
+                          PRICE_OUTCOME_META[
+                            priceWorkspace.latest_result.overall_outcome
+                          ].tone
+                        }
+                      >
+                        {
+                          PRICE_OUTCOME_META[
+                            priceWorkspace.latest_result.overall_outcome
+                          ].label
+                        }
+                      </Badge>
+                    ) : (
+                      <Badge tone="neutral">
+                        {priceWorkspace?.status || 'NOT_STARTED'}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#64748B]">
+                    Compares spoken amounts against PostgreSQL approved property ledger versions (`{priceWorkspace?.inventory_unit_count ?? 0}` units).
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    leftIcon={<Scale className="h-3.5 w-3.5" />}
+                    onClick={() => setViewMode('price')}
+                  >
+                    Open Price Verification Studio
+                  </Button>
+                </div>
               </div>
 
               {/* RIGHT PANEL: Speaker-Attributed & Original Timestamped Transcript */}
@@ -1271,11 +1355,13 @@ function TranscriptionDetailWorkspace({
                       <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
                       <FileText className="h-4 w-4 text-[#2563EB]" />
                       <span>
-                        {viewMode === 'analysis'
-                          ? 'Contextual Risk & Evidence Studio'
-                          : viewMode === 'speaker' && latestDiarization
-                            ? 'Speaker-Wise Transcript'
-                            : 'Transcript'}
+                        {viewMode === 'price'
+                          ? 'Database-Grounded Price Verification'
+                          : viewMode === 'analysis'
+                            ? 'Contextual Risk & Evidence Studio'
+                            : viewMode === 'speaker' && latestDiarization
+                              ? 'Speaker-Wise Transcript'
+                              : 'Transcript'}
                       </span>
                     </div>
                     {latestResult?.detected_language && (
@@ -1395,6 +1481,17 @@ function TranscriptionDetailWorkspace({
                         >
                           Risk Analysis ({latestAnalysis?.findings.length ?? 0})
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('price')}
+                          className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                            viewMode === 'price'
+                              ? 'bg-[#2563EB] text-white'
+                              : 'text-[#64748B] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          Price Verification
+                        </button>
                       </div>
                     </div>
 
@@ -1452,9 +1549,25 @@ function TranscriptionDetailWorkspace({
                   </div>
                 )}
 
-                {/* Transcript & Analysis Content Container */}
+                {/* Transcript, Analysis & Price Verification Content Container */}
                 <div className="flex-1 overflow-y-auto p-4 max-h-[760px]">
-                  {viewMode === 'analysis' ? (
+                  {viewMode === 'price' ? (
+                    <PriceVerificationPanel
+                      recordingId={detail.id}
+                      workspace={priceWorkspace}
+                      onSeekAndPlay={(sec) => seekToSeconds(sec, true)}
+                      onOpenInventory={() => {
+                        onClose()
+                        navigate('/inventory')
+                      }}
+                      onWorkspaceChanged={() => {
+                        void loadPriceWorkspace(detail.id)
+                        void loadAnalysisWorkspace(detail.id)
+                        void loadDetail(detail.id, true)
+                        onUpdated?.()
+                      }}
+                    />
+                  ) : viewMode === 'analysis' ? (
                     <ConversationAnalysisPanel
                       recordingId={detail.id}
                       workspace={analysisWorkspace}

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.transcription.models import (
     ConversationAnalysisJob,
+    PropertyPriceVerificationJob,
     SpeakerDiarizationJob,
     TranscriptionJob,
     utc_now,
@@ -27,10 +28,15 @@ def acquire_heavy_ai_claim_xact_lock(db: Session) -> bool:
 
 
 def is_heavy_ai_slot_busy(db: Session, *, max_age_seconds: int = 1200) -> bool:
-    """Return True if any Transcription, Diarization, or Analysis worker holds an active fresh job."""
+    """Return True if any Transcription, Diarization, Analysis, or Price Verification worker holds an active fresh job."""
     cutoff = utc_now() - timedelta(seconds=max(60, max_age_seconds))
 
-    for model_cls in (TranscriptionJob, SpeakerDiarizationJob, ConversationAnalysisJob):
+    for model_cls in (
+        TranscriptionJob,
+        SpeakerDiarizationJob,
+        ConversationAnalysisJob,
+        PropertyPriceVerificationJob,
+    ):
         active = db.scalar(
             select(model_cls.id)
             .where(

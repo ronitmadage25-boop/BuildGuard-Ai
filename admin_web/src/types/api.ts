@@ -868,6 +868,11 @@ export interface AudioRecordingItem {
   analysis_findings_count: number | null
   analysis_is_stale: boolean
   latest_analysis_job: ConversationAnalysisJobItem | null
+  price_verification_status: VerificationJobState
+  price_verification_outcome: PriceVerificationOutcome | null
+  price_verification_priority: AnalysisOverallPriority | null
+  price_verification_is_stale: boolean
+  price_discrepancy_count: number | null
 }
 
 export interface AudioRecordingDetailItem extends AudioRecordingItem {
@@ -901,6 +906,10 @@ export interface TranscriptionOverviewResponse {
   analysis_completed_count: number
   analysis_high_priority_count: number
   analysis_active_jobs: number
+  price_verification_enabled: boolean
+  price_verification_completed_count: number
+  price_discrepancy_high_count: number
+  price_verification_active_jobs: number
 }
 
 // Phase 6.2: Local AI Speaker Diarization & Speaker-Attributed Transcripts
@@ -1224,4 +1233,251 @@ export interface RecordingAnalysisWorkspaceResponse {
   latest_job: ConversationAnalysisJobItem | null
   latest_result: ConversationAnalysisResultItem | null
   corrections: TranscriptCorrectionItem[]
+}
+
+// Phase 6.4: Database-Grounded Property Price Verification
+export type PriceVerificationOutcome =
+  | 'PRICE_MATCHED'
+  | 'POTENTIAL_OVERQUOTE'
+  | 'POTENTIAL_UNAUTHORIZED_DISCOUNT'
+  | 'UNVERIFIED_ADDITIONAL_CHARGE'
+  | 'AMBIGUOUS_PROPERTY'
+  | 'INSUFFICIENT_PRICE_EVIDENCE'
+  | 'HISTORICAL_PRICE_UNAVAILABLE'
+  | 'NON_COMPARABLE_AMOUNTS'
+  | 'NEEDS_ADMIN_VERIFICATION'
+
+export type PropertyMatchStatus =
+  | 'EXACT_MATCH'
+  | 'ADMIN_VERIFIED_MATCH'
+  | 'MULTIPLE_CANDIDATES'
+  | 'NO_MATCH'
+  | 'INSUFFICIENT_INFORMATION'
+
+export type PriceFindingReviewStatus =
+  | 'PENDING_REVIEW'
+  | 'CONFIRMED_PRICE_DISCREPANCY'
+  | 'AUTHORIZED_DIFFERENCE'
+  | 'FALSE_POSITIVE'
+  | 'INSUFFICIENT_EVIDENCE'
+  | 'RESOLVED'
+
+export type VerificationJobState =
+  | 'NOT_STARTED'
+  | 'QUEUED'
+  | 'PROCESSING'
+  | 'COMPLETED'
+  | 'FAILED'
+
+export interface PriceVerificationStartPayload {
+  use_cached_analysis?: boolean
+  comparison_date_override?: string | null
+}
+
+export interface PropertyMatchConfirmPayload {
+  property_unit_id: string
+  match_id?: string | null
+  comparison_date_override?: string | null
+}
+
+export interface MonetaryStatementCorrectionPayload {
+  admin_verified_amount_inr?: string | number | null
+  admin_verified_classification?: string | null
+  is_excluded_from_comparison?: boolean
+  correction_notes?: string | null
+}
+
+export interface PriceFindingReviewUpdatePayload {
+  review_status: PriceFindingReviewStatus
+  admin_review_notes?: string | null
+}
+
+export interface PropertyPriceVerificationJobItem {
+  id: string
+  company_id: string
+  audio_recording_id: string
+  conversation_analysis_result_id: string | null
+  transcription_result_id: string | null
+  requested_by_user_id: string | null
+  status: VerificationJobState
+  attempt_number: number
+  max_attempts: number
+  worker_id: string | null
+  error_message: string | null
+  queued_at: string
+  started_at: string | null
+  heartbeat_at: string | null
+  completed_at: string | null
+  processing_duration_seconds: number | null
+  created_at: string
+  updated_at: string
+}
+
+export interface PropertyCandidatePreview {
+  property_unit_id: string
+  project_id?: string
+  project_name: string
+  project_code?: string
+  wing_name?: string
+  wing_code: string
+  floor_number: number
+  unit_number: string
+  property_type: string
+  carpet_area_sqft?: string
+  approved_base_price: string
+  additional_charges?: string
+  applicable_taxes?: string
+  approved_total_price: string
+  pricing_version: number
+  availability_status?: string
+  match_reason?: string
+}
+
+export interface PriceVerificationPropertyMatchItem {
+  id: string
+  verification_result_id: string
+  audio_recording_id: string
+  project_id: string | null
+  property_unit_id: string | null
+  matched_project_name: string | null
+  matched_project_code: string | null
+  matched_wing_name: string | null
+  matched_wing_code: string | null
+  matched_floor_number: number | null
+  matched_unit_number: string | null
+  matched_property_type: string | null
+  matched_carpet_area_sqft: string | null
+  match_status: PropertyMatchStatus
+  match_method: string
+  is_admin_confirmed: boolean
+  admin_confirmed_by_user_id: string | null
+  admin_confirmed_at: string | null
+  discussed_project_name: string | null
+  discussed_project_code: string | null
+  discussed_wing_or_tower: string | null
+  discussed_floor_number: string | null
+  discussed_unit_number: string | null
+  discussed_configuration: string | null
+  discussed_carpet_area: string | null
+  candidate_units: PropertyCandidatePreview[]
+  matching_evidence: string[]
+  created_at: string
+  updated_at: string
+}
+
+export interface ExtractedMonetaryStatementItem {
+  id: string
+  verification_result_id: string
+  audio_recording_id: string
+  property_match_id: string | null
+  speaker_label: string
+  verified_speaker_role: string | null
+  evidence_segment_ids: string[]
+  evidence_segment_indices: number[]
+  start_seconds: number
+  end_seconds: number
+  exact_quote: string
+  raw_amount_text: string
+  currency: string
+  normalized_amount_inr: string | null
+  range_min_inr: string | null
+  range_max_inr: string | null
+  parsed_unit_scale: string | null
+  classification: string
+  recipient_or_purpose: string | null
+  context_note: string
+  is_negated_or_hypothetical: boolean
+  is_corrupted_or_uncertain: boolean
+  uncertainty_reason: string | null
+  admin_verified_amount_inr: string | null
+  admin_verified_classification: string | null
+  is_excluded_from_comparison: boolean
+  corrected_by_user_id: string | null
+  corrected_at: string | null
+  correction_notes: string | null
+  effective_amount_inr: string | null
+  effective_classification: string
+  created_at: string
+  updated_at: string
+}
+
+export interface PriceVerificationFindingItem {
+  id: string
+  verification_result_id: string
+  audio_recording_id: string
+  property_match_id: string | null
+  monetary_statement_id: string | null
+  linked_analysis_finding_id: string | null
+  property_unit_id: string | null
+  property_display_label: string | null
+  pricing_history_id: string | null
+  pricing_version_used: number | null
+  pricing_effective_at: string | null
+  approved_base_price: string | null
+  verified_additional_charges: string | null
+  verified_applicable_taxes: string | null
+  verified_authorized_discount: string | null
+  expected_deal_value: string | null
+  quoted_amount: string | null
+  unexplained_difference: string | null
+  variance_percentage: string | null
+  currency: string
+  outcome: PriceVerificationOutcome
+  review_priority: 'LOW' | 'MEDIUM' | 'HIGH'
+  evidence_segment_ids: string[]
+  evidence_segment_indices: number[]
+  exact_quote: string | null
+  speaker_label: string | null
+  verified_speaker_role: string | null
+  start_seconds: number | null
+  end_seconds: number | null
+  explanation: string
+  legitimate_interpretations: string[]
+  booking_id: string | null
+  booking_variance_note: string | null
+  review_status: PriceFindingReviewStatus
+  reviewed_by_user_id: string | null
+  reviewed_at: string | null
+  admin_review_notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface PriceVerificationResultItem {
+  id: string
+  company_id: string
+  audio_recording_id: string
+  verification_job_id: string
+  analysis_result_id: string | null
+  transcription_result_id: string | null
+  diarization_result_id: string | null
+  overall_outcome: PriceVerificationOutcome
+  matching_status: PropertyMatchStatus
+  review_priority: AnalysisOverallPriority
+  comparison_date_used: string | null
+  comparison_date_source: string
+  property_inventory_count_snapshot: number
+  limitations: string[]
+  summary: Record<string, unknown>
+  is_stale: boolean
+  stale_reason: string | null
+  human_verification_notice: string
+  created_at: string
+  updated_at: string
+  property_matches: PriceVerificationPropertyMatchItem[]
+  monetary_statements: ExtractedMonetaryStatementItem[]
+  findings: PriceVerificationFindingItem[]
+}
+
+export interface RecordingPriceVerificationWorkspaceResponse {
+  audio_recording_id: string
+  price_verification_enabled: boolean
+  status: VerificationJobState
+  is_stale: boolean
+  stale_reason: string | null
+  inventory_unit_count: number
+  company_units_preview: PropertyCandidatePreview[]
+  latest_job: PropertyPriceVerificationJobItem | null
+  latest_result: PriceVerificationResultItem | null
+  linked_analysis_findings: ConversationAnalysisFindingItem[]
 }

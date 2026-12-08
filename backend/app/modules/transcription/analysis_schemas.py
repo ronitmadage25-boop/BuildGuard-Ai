@@ -143,6 +143,7 @@ class ConversationAnalysisResultResponse(BaseModel):
     conversation_overview: str
     discussed_requirements: list[str] = Field(default_factory=list)
     mentioned_amounts: list[dict[str, Any]] = Field(default_factory=list)
+    discussed_properties: list[dict[str, Any]] = Field(default_factory=list)
     commitments: list[str] = Field(default_factory=list)
     quality_warnings: list[dict[str, Any]] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)

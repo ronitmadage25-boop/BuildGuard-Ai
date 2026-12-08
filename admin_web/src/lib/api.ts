@@ -56,18 +56,26 @@ import type {
   MilestoneCreatePayload,
   MilestoneItem,
   MilestoneStatus,
+  MonetaryStatementCorrectionPayload,
   PaginatedResponse,
+  PriceFindingReviewUpdatePayload,
+  PriceVerificationFindingItem,
+  PriceVerificationResultItem,
+  PriceVerificationStartPayload,
   ProjectAssignmentItem,
   ProjectCreatePayload,
   ProjectItem,
   ProjectStatus,
   ProjectUpdatePayload,
+  PropertyMatchConfirmPayload,
   PropertyPriceHistoryItem,
   PropertyPriceUpdatePayload,
+  PropertyPriceVerificationJobItem,
   PropertyUnitCreatePayload,
   PropertyUnitItem,
   PropertyUnitUpdatePayload,
   ReadinessResponse,
+  RecordingPriceVerificationWorkspaceResponse,
   SalespersonStatsSummary,
   TokenResponse,
   TranscriptCorrectionCreatePayload,
@@ -1589,6 +1597,79 @@ export const transcriptionApi = {
         method: 'POST',
         body: JSON.stringify(payload),
       },
+    )
+  },
+
+  // Phase 6.4: Database-Grounded Property Price Verification
+  getPriceVerificationWorkspace(
+    recordingId: string,
+  ): Promise<RecordingPriceVerificationWorkspaceResponse> {
+    return apiRequest<RecordingPriceVerificationWorkspaceResponse>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/price-verification`,
+      { method: 'GET' },
+    )
+  },
+
+  startPriceVerification(
+    recordingId: string,
+    payload?: PriceVerificationStartPayload,
+  ): Promise<PropertyPriceVerificationJobItem> {
+    return apiRequest<PropertyPriceVerificationJobItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/price-verification/jobs`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload ?? { use_cached_analysis: true }),
+      },
+    )
+  },
+
+  confirmPropertyMatch(
+    recordingId: string,
+    payload: PropertyMatchConfirmPayload,
+  ): Promise<PriceVerificationResultItem> {
+    return apiRequest<PriceVerificationResultItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/price-verification/property-match`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    )
+  },
+
+  correctMonetaryStatement(
+    recordingId: string,
+    statementId: string,
+    payload: MonetaryStatementCorrectionPayload,
+  ): Promise<PriceVerificationResultItem> {
+    return apiRequest<PriceVerificationResultItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/price-verification/statements/${statementId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    )
+  },
+
+  reviewPriceFinding(
+    recordingId: string,
+    findingId: string,
+    payload: PriceFindingReviewUpdatePayload,
+  ): Promise<PriceVerificationFindingItem> {
+    return apiRequest<PriceVerificationFindingItem>(
+      `/api/v1/ai/transcription/recordings/${recordingId}/price-verification/findings/${findingId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    )
+  },
+
+  retryPriceVerificationJob(
+    jobId: string,
+  ): Promise<PropertyPriceVerificationJobItem> {
+    return apiRequest<PropertyPriceVerificationJobItem>(
+      `/api/v1/ai/transcription/price-verification-jobs/${jobId}/retry`,
+      { method: 'POST' },
     )
   },
 }

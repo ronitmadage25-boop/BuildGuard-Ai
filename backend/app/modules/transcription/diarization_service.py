@@ -630,12 +630,21 @@ def update_speaker_attribution_for_admin(
     spk.role_confirmed_at = utc_now()
 
     from app.modules.transcription.analysis_service import mark_analyses_stale_for_recording
+    from app.modules.transcription.price_verification_service import (
+        mark_price_verifications_stale_for_recording,
+    )
 
     mark_analyses_stale_for_recording(
         db,
         recording_id=recording_id,
         company_id=admin_user.company_id,
         reason="Speaker role or display label updated; re-analyze to reflect updated speaker context.",
+    )
+    mark_price_verifications_stale_for_recording(
+        db,
+        recording_id=recording_id,
+        company_id=admin_user.company_id,
+        reason="Verified speaker role updated; re-run price verification to update speaker attribution.",
     )
 
     record_audit_log(
@@ -743,12 +752,21 @@ def realign_existing_diarization_for_admin(
 
     res.transcription_result_id = latest_tx.id
     from app.modules.transcription.analysis_service import mark_analyses_stale_for_recording
+    from app.modules.transcription.price_verification_service import (
+        mark_price_verifications_stale_for_recording,
+    )
 
     mark_analyses_stale_for_recording(
         db,
         recording_id=recording_id,
         company_id=admin_user.company_id,
         reason="Speaker diarization re-aligned against transcript; re-analyze conversation.",
+    )
+    mark_price_verifications_stale_for_recording(
+        db,
+        recording_id=recording_id,
+        company_id=admin_user.company_id,
+        reason="Speaker diarization re-aligned against transcript; re-run price verification.",
     )
     record_audit_log(
         db,
@@ -1189,12 +1207,21 @@ def process_claimed_diarization_job(
         job.error_message = None
 
         from app.modules.transcription.analysis_service import mark_analyses_stale_for_recording
+        from app.modules.transcription.price_verification_service import (
+            mark_price_verifications_stale_for_recording,
+        )
 
         mark_analyses_stale_for_recording(
             db,
             recording_id=rec.id,
             company_id=job.company_id,
             reason="New Pyannote speaker diarization completed; re-analyze conversation to include updated speakers.",
+        )
+        mark_price_verifications_stale_for_recording(
+            db,
+            recording_id=rec.id,
+            company_id=job.company_id,
+            reason="New Pyannote speaker diarization completed; re-run price verification.",
         )
 
         record_audit_log(

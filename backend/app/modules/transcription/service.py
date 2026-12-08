@@ -33,6 +33,8 @@ from app.modules.transcription.models import (
     AudioRecording,
     ConversationAnalysisJob,
     ConversationAnalysisResult,
+    PriceVerificationResult,
+    PropertyPriceVerificationJob,
     SpeakerDiarizationJob,
     SpeakerDiarizationResult,
     TranscriptionJob,
@@ -44,6 +46,9 @@ from app.modules.transcription.analysis_service import (
     _job_to_schema as _analysis_job_to_schema,
     _result_to_schema as _analysis_result_to_schema,
     mark_analyses_stale_for_recording,
+)
+from app.modules.transcription.price_verification_service import (
+    mark_price_verifications_stale_for_recording,
 )
 from app.modules.transcription.diarization_service import (
     _job_to_schema as _diarization_job_to_schema,
@@ -173,6 +178,20 @@ def _recording_to_summary(
     latest_diar_res = rec.diarization_results[0] if rec.diarization_results else None
     latest_analysis_job = rec.analysis_jobs[0] if rec.analysis_jobs else None
     latest_analysis_res = rec.analysis_results[0] if rec.analysis_results else None
+    latest_pv_job = rec.price_verification_jobs[0] if rec.price_verification_jobs else None
+    latest_pv_res = rec.price_verification_results[0] if rec.price_verification_results else None
+    pv_disc_count: int | None = None
+    if latest_pv_res is not None:
+        pv_disc_count = sum(
+            1
+            for f in latest_pv_res.findings
+            if f.outcome
+            in (
+                "POTENTIAL_OVERQUOTE",
+                "POTENTIAL_UNAUTHORIZED_DISCOUNT",
+                "UNVERIFIED_ADDITIONAL_CHARGE",
+            )
+        )
     return AudioRecordingResponse(
         id=rec.id,
         company_id=rec.company_id,
@@ -235,6 +254,13 @@ def _recording_to_summary(
         latest_analysis_job=_analysis_job_to_schema(latest_analysis_job)
         if latest_analysis_job
         else None,
+        price_verification_status=latest_pv_job.status if latest_pv_job else "NOT_STARTED",
+        price_verification_outcome=latest_pv_res.overall_outcome if latest_pv_res else None,
+        price_verification_priority=latest_pv_res.review_priority if latest_pv_res else None,
+        price_verification_is_stale=bool(latest_pv_res.is_stale)
+        if latest_pv_res is not None
+        else False,
+        price_discrepancy_count=pv_disc_count,
     )
 
 
@@ -751,6 +777,43 @@ def get_transcription_overview_for_admin(
         )
     ) or 0
 
+    pv_rows = db.execute(
+        select(PropertyPriceVerificationJob.status, func.count(PropertyPriceVerificationJob.id))
+        .where(PropertyPriceVerificationJob.company_id == cid)
+        .group_by(PropertyPriceVerificationJob.status)
+    ).all()
+    pv_counts = {st: int(cnt) for st, cnt in pv_rows}
+
+    latest_pv_subq = (
+        select(
+            PriceVerificationResult.audio_recording_id,
+            PriceVerificationResult.overall_outcome,
+            PriceVerificationResult.review_priority,
+            func.row_number()
+            .over(
+                partition_by=PriceVerificationResult.audio_recording_id,
+                order_by=PriceVerificationResult.created_at.desc(),
+            )
+            .label("rn"),
+        )
+        .where(PriceVerificationResult.company_id == cid)
+        .subquery()
+    )
+    pv_high_count = db.scalar(
+        select(func.count())
+        .select_from(latest_pv_subq)
+        .where(
+            latest_pv_subq.c.rn == 1,
+            latest_pv_subq.c.overall_outcome.in_(
+                (
+                    "POTENTIAL_OVERQUOTE",
+                    "POTENTIAL_UNAUTHORIZED_DISCOUNT",
+                    "UNVERIFIED_ADDITIONAL_CHARGE",
+                )
+            ),
+        )
+    ) or 0
+
     return TranscriptionOverviewResponse(
         ai_transcription_enabled=settings.ai_transcription_enabled,
         whisper_model=settings.whisper_model,
@@ -774,6 +837,11 @@ def get_transcription_overview_for_admin(
         analysis_high_priority_count=int(analysis_high_priority),
         analysis_active_jobs=analysis_counts.get("QUEUED", 0)
         + analysis_counts.get("PROCESSING", 0),
+        price_verification_enabled=settings.price_verification_enabled,
+        price_verification_completed_count=pv_counts.get("COMPLETED", 0),
+        price_discrepancy_high_count=int(pv_high_count),
+        price_verification_active_jobs=pv_counts.get("QUEUED", 0)
+        + pv_counts.get("PROCESSING", 0),
     )
 
 
@@ -838,6 +906,10 @@ def list_audio_recordings_for_admin(
                 selectinload(AudioRecording.analysis_results).selectinload(
                     ConversationAnalysisResult.findings
                 ),
+                selectinload(AudioRecording.price_verification_jobs),
+                selectinload(AudioRecording.price_verification_results).selectinload(
+                    PriceVerificationResult.findings
+                ),
             )
             .order_by(AudioRecording.created_at.desc())
             .offset((page - 1) * page_size)
@@ -899,6 +971,10 @@ def get_recording_detail_for_admin(
                 ConversationAnalysisResult.findings
             ),
             selectinload(AudioRecording.transcript_corrections),
+            selectinload(AudioRecording.price_verification_jobs),
+            selectinload(AudioRecording.price_verification_results).selectinload(
+                PriceVerificationResult.findings
+            ),
         )
         .where(
             AudioRecording.id == recording_id,
@@ -1088,6 +1164,8 @@ def delete_manual_recording_for_admin(
             selectinload(AudioRecording.analysis_jobs),
             selectinload(AudioRecording.analysis_results),
             selectinload(AudioRecording.transcript_corrections),
+            selectinload(AudioRecording.price_verification_jobs),
+            selectinload(AudioRecording.price_verification_results),
         )
         .where(
             AudioRecording.id == recording_id,
@@ -1109,6 +1187,7 @@ def delete_manual_recording_for_admin(
         any(j.status == "PROCESSING" for j in rec.jobs)
         or any(dj.status == "PROCESSING" for dj in rec.diarization_jobs)
         or any(aj.status == "PROCESSING" for aj in rec.analysis_jobs)
+        or any(pvj.status == "PROCESSING" for pvj in rec.price_verification_jobs)
     )
     if has_processing:
         raise HTTPException(
@@ -1136,6 +1215,8 @@ def delete_manual_recording_for_admin(
         db.delete(dres)
     for ares in list(rec.analysis_results):
         db.delete(ares)
+    for pvres in list(rec.price_verification_results):
+        db.delete(pvres)
     for corr in list(rec.transcript_corrections):
         db.delete(corr)
     for job in list(rec.jobs):
@@ -1153,6 +1234,11 @@ def delete_manual_recording_for_admin(
             ajob.status = "FAILED"
             ajob.error_message = "Recording deleted prior to conversation analysis."
             ajob.completed_at = utc_now()
+    for pvjob in list(rec.price_verification_jobs):
+        if pvjob.status == "QUEUED":
+            pvjob.status = "FAILED"
+            pvjob.error_message = "Recording deleted prior to price verification."
+            pvjob.completed_at = utc_now()
 
     record_audit_log(
         db,
@@ -1455,6 +1541,12 @@ def process_claimed_job(
             recording_id=rec.id,
             company_id=job.company_id,
             reason="New Whisper transcription generated; re-analyze conversation to reflect updated transcript.",
+        )
+        mark_price_verifications_stale_for_recording(
+            db,
+            recording_id=rec.id,
+            company_id=job.company_id,
+            reason="New Whisper transcription generated; re-run price verification.",
         )
 
         record_audit_log(
