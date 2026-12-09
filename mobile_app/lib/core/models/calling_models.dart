@@ -439,6 +439,8 @@ class BusinessCallItem {
     this.endedAt,
     required this.events,
     this.recording,
+    this.aiRecordingId,
+    this.aiBusinessStatus,
   });
 
   final String id;
@@ -471,6 +473,8 @@ class BusinessCallItem {
   final String? endedAt;
   final List<CallStatusEventItem> events;
   final CallRecordingSummaryItem? recording;
+  final String? aiRecordingId;
+  final String? aiBusinessStatus;
 
   bool get isTerminal => const {
         'COMPLETED',
@@ -522,6 +526,8 @@ class BusinessCallItem {
           .toList(),
       recording:
           recRaw != null ? CallRecordingSummaryItem.fromJson(recRaw) : null,
+      aiRecordingId: json['ai_recording_id'] as String?,
+      aiBusinessStatus: json['ai_business_status'] as String?,
     );
   }
 }

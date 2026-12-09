@@ -21,14 +21,14 @@ import type {
 } from '../types/api'
 
 const STAGE_SHORT_NAMES: Record<string, string> = {
-  AUDIO_VALIDATION: 'Audio',
-  TRANSCRIPTION: 'Whisper',
-  SPEAKER_DIARIZATION: 'Pyannote',
+  AUDIO_VALIDATION: 'Audio Check',
+  TRANSCRIPTION: 'Transcription',
+  SPEAKER_DIARIZATION: 'Speakers',
   TRANSCRIPT_QUALITY: 'Quality',
-  CONVERSATION_ANALYSIS: 'Qwen3',
+  CONVERSATION_ANALYSIS: 'Risk Review',
   PROPERTY_MATCHING: 'Matching',
   PRICE_VERIFICATION: 'Pricing',
-  REPORT_GENERATION: 'Report',
+  REPORT_GENERATION: 'Summary',
 }
 
 const PIE_PALETTE = ['#2563EB', '#F59E0B', '#EF4444', '#10B981', '#8B5CF6', '#64748B']
@@ -60,24 +60,24 @@ export function AnalysisVolumeTrendChart({ data }: { data: ChartDateSeriesPoint[
           <Area
             type="monotone"
             dataKey="recordings_analyzed"
-            name="Analyzed Recordings"
+            name="Analyzed Conversations"
             stroke="#2563EB"
             strokeWidth={2}
             fill="url(#aiVolBlue)"
           />
           <Area
             type="monotone"
-            dataKey="policy_findings"
-            name="Policy Findings"
+            dataKey="conversations_requiring_review"
+            name="Requiring Review"
             stroke="#F59E0B"
             strokeWidth={2}
             fill="transparent"
           />
           <Area
             type="monotone"
-            dataKey="price_discrepancies"
-            name="Price Discrepancies"
-            stroke="#EF4444"
+            dataKey="completed_reviews"
+            name="Completed Reviews"
+            stroke="#10B981"
             strokeWidth={2}
             fill="transparent"
           />

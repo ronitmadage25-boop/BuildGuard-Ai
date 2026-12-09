@@ -159,7 +159,7 @@ export function PipelineReportPanel({
             <p className="mt-0.5 text-xs text-[#64748B]">
               {run
                 ? `Completed ${run.completed_stages_count} of ${run.total_stages_count} workflow stages (current: ${run.current_stage}). Cached valid stages are reused automatically.`
-                : 'Executes Audio Validation, Whisper, Pyannote, Quality Check, Qwen3 Analysis, Property Matching, Price Verification, and Unified Report sequentially.'}
+                : 'Runs audio validation, transcription, speaker separation, quality checks, conversation analysis, property matching, price verification, and report generation.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -432,7 +432,7 @@ export function PipelineReportPanel({
           {[
             ...detail.jobs.map((j) => ({
               id: j.id,
-              kind: 'Whisper Transcription',
+              kind: 'Speech Transcription',
               status: j.status,
               dur: j.processing_duration_seconds,
               at: j.created_at,
@@ -440,7 +440,7 @@ export function PipelineReportPanel({
             })),
             ...detail.diarization_jobs.map((j) => ({
               id: j.id,
-              kind: 'Pyannote Diarization',
+              kind: 'Speaker Separation',
               status: j.status,
               dur: j.processing_duration_seconds,
               at: j.created_at,
@@ -448,7 +448,7 @@ export function PipelineReportPanel({
             })),
             ...detail.analysis_jobs.map((j) => ({
               id: j.id,
-              kind: 'Qwen3 Analysis',
+              kind: 'Conversation Analysis',
               status: j.status,
               dur: j.processing_duration_seconds,
               at: j.created_at,

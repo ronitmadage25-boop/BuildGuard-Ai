@@ -41,6 +41,7 @@ from app.modules.transcription.intelligence_schemas import (
     AuthorizedRecordingIngestionResponse,
     CompanyAiPreferencesResponse,
     CompanyAiPreferencesUpdateRequest,
+    CustomerInsightsResponse,
     PaginatedNotificationsResponse,
     PaginatedUnifiedFindingsResponse,
     PipelineRetryRequest,
@@ -892,6 +893,25 @@ def get_unified_intelligence_overview(
     db: Session = Depends(get_db),
 ) -> UnifiedIntelligenceOverviewResponse:
     return intelligence_service.get_unified_intelligence_overview_for_admin(
+        db,
+        admin_user=admin_user,
+        date_from=date_from,
+        date_to=date_to,
+        employee_id=employee_id,
+        project_id=project_id,
+    )
+
+
+@router.get("/intelligence/customer-insights", response_model=CustomerInsightsResponse)
+def get_customer_insights(
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
+    employee_id: uuid.UUID | None = Query(default=None),
+    project_id: uuid.UUID | None = Query(default=None),
+    admin_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> CustomerInsightsResponse:
+    return intelligence_service.get_customer_insights_for_admin(
         db,
         admin_user=admin_user,
         date_from=date_from,

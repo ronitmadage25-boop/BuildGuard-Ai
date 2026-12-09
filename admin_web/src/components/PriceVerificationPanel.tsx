@@ -218,7 +218,7 @@ export function PriceVerificationPanel({
             No Company Property Units Configured
           </h4>
           <p className="mt-1 max-w-md text-xs text-[#64748B]">
-            BuildGuard AI compares spoken quotes strictly against real builder-approved prices stored in PostgreSQL without creating fictional units.
+            BuildGuard AI compares spoken quotes strictly against real builder-approved prices stored in your property ledger without creating fictional units.
           </p>
           <Button
             type="button"
@@ -273,7 +273,7 @@ export function PriceVerificationPanel({
             )}
           </div>
           <p className="text-[11px] text-[#64748B]">
-            Compares extracted conversation figures strictly against PostgreSQL historical pricing versions (`{workspace.inventory_unit_count}` inventory unit
+            Compares extracted conversation figures strictly against recorded historical pricing versions (`{workspace.inventory_unit_count}` inventory unit
             {workspace.inventory_unit_count === 1 ? '' : 's'}).
           </p>
         </div>
@@ -297,7 +297,7 @@ export function PriceVerificationPanel({
             leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
             onClick={() => void handleRunVerification(false)}
           >
-            Queue Fresh Qwen3 + Verify
+            Queue Fresh Analysis + Verify
           </Button>
         </div>
       </div>
@@ -312,8 +312,8 @@ export function PriceVerificationPanel({
       )}
 
       {workspace.status === 'QUEUED' || workspace.status === 'PROCESSING' ? (
-        <AlertBanner tone="info" title="Fresh AI Extraction & Verification Queued">
-          Job status: {workspace.status}. Ensure `analysis_worker` is running to execute Qwen3 extraction and database price verification.
+        <AlertBanner tone="info" title="Price Extraction & Verification Queued">
+          Verification status: {workspace.status.replace(/_/g, ' ')}. Pricing comparisons will update automatically once completed.
         </AlertBanner>
       ) : null}
 
@@ -903,7 +903,7 @@ export function PriceVerificationPanel({
                       <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
                       <div>
                         <span className="font-bold">
-                          Linked Phase 6.3 Contextual Alert (
+                          Linked Compliance Alert (
                           {ANALYSIS_CATEGORY_META[linkedAnalysis.category].shortLabel}):{' '}
                         </span>
                         <span>{linkedAnalysis.reason}</span>

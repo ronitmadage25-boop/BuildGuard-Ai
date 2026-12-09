@@ -368,8 +368,63 @@ class _AdminAiRecordingDetailScreenState
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text(det?.summary.title ?? 'Recording Intelligence'),
+        title: Text(det?.summary.title ?? 'Conversation Review'),
         actions: [
+          IconButton(
+            tooltip: 'Advanced Recovery Options',
+            onPressed: () {
+              showModalBottomSheet<void>(
+                context: context,
+                backgroundColor: AppColors.white,
+                builder: (ctx) => Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Analysis Recovery Options',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Conversations are analyzed automatically after recording delivery. Use these controls only if recovery is needed.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.secondaryText,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      if (run?.overallStatus == 'FAILED')
+                        ElevatedButton(
+                          onPressed: _actionBusy
+                              ? null
+                              : () {
+                                  Navigator.of(ctx).pop();
+                                  _retryFailedStage(run!.id);
+                                },
+                          child: const Text('Retry Failed Analysis Step'),
+                        ),
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        onPressed: _actionBusy
+                            ? null
+                            : () {
+                                Navigator.of(ctx).pop();
+                                _runCompletePipeline(forceRecompute: true);
+                              },
+                        child: const Text('Re-analyze Conversation'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.tune_outlined),
+          ),
           IconButton(
             tooltip: 'Refresh',
             onPressed: _loadAll,
@@ -384,7 +439,7 @@ class _AdminAiRecordingDetailScreenState
             Tab(text: 'Transcript'),
             Tab(text: 'Risk'),
             Tab(text: 'Price'),
-            Tab(text: 'Pipeline'),
+            Tab(text: 'Summary'),
           ],
         ),
       ),
@@ -513,9 +568,15 @@ class _AdminAiRecordingDetailScreenState
                               children: [
                                 Expanded(
                                   child: AppBadge(
-                                    label: run != null
-                                        ? '${run.overallStatus.replaceAll('_', ' ')} (${run.completedStagesCount}/${run.totalStagesCount})'
-                                        : 'Pipeline: ${det?.summary.pipelineStatus ?? 'NOT STARTED'}',
+                                    label: run?.overallStatus == 'COMPLETED'
+                                        ? 'Analysis Completed'
+                                        : run?.overallStatus == 'FAILED'
+                                            ? 'Analysis Failed'
+                                            : run?.overallStatus == 'NEEDS_ADMIN_INPUT'
+                                                ? 'Confirmation Needed'
+                                                : run != null
+                                                    ? 'Analyzing Conversation'
+                                                    : 'Awaiting Analysis',
                                     tone: run?.overallStatus == 'COMPLETED'
                                         ? BadgeTone.success
                                         : run?.overallStatus == 'FAILED'
@@ -523,22 +584,15 @@ class _AdminAiRecordingDetailScreenState
                                             : BadgeTone.primary,
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                if (run?.overallStatus == 'FAILED')
+                                if (run?.overallStatus == 'FAILED') ...[
+                                  const SizedBox(width: 8),
                                   OutlinedButton(
                                     onPressed: _actionBusy
                                         ? null
                                         : () => _retryFailedStage(run!.id),
-                                    child: const Text('Retry Stage'),
-                                  )
-                                else
-                                  ElevatedButton.icon(
-                                    onPressed: _actionBusy
-                                        ? null
-                                        : () => _runCompletePipeline(),
-                                    icon: const Icon(Icons.auto_awesome, size: 16),
-                                    label: const Text('Run Complete AI'),
+                                    child: const Text('Retry Analysis'),
                                   ),
+                                ],
                               ],
                             ),
                           ],
@@ -584,8 +638,9 @@ class _AdminAiRecordingDetailScreenState
           const EmptyStateCard(
             icon: Icons.subtitles_off_outlined,
             title: 'No Transcript Segments Yet',
-            badgeText: 'Whisper Stage Pending',
-            description: 'Tap Run Complete AI above to transcribe and separate speakers.',
+            badgeText: 'Transcript Pending',
+            description:
+                'The speaker-separated conversation transcript will appear automatically once analysis finishes.',
           )
         else
           ...filtered.map((s) {
@@ -800,7 +855,7 @@ class _AdminAiRecordingDetailScreenState
             title: 'No Price Verification Findings Yet',
             badgeText: 'Ledger Audit',
             description:
-                'Run Complete AI Analysis to compare discussed figures against approved property pricing.',
+                'Discussed prices are automatically compared against builder-approved pricing once analysis completes.',
           )
         else
           ...pw.findings.map(
@@ -907,11 +962,11 @@ class _AdminAiRecordingDetailScreenState
         ],
         if (run == null)
           const EmptyStateCard(
-            icon: Icons.account_tree_outlined,
-            title: 'No Automated Pipeline Executed Yet',
-            badgeText: '8-Stage Workflow',
+            icon: Icons.summarize_outlined,
+            title: 'Awaiting Automatic Analysis',
+            badgeText: 'Summary Pending',
             description:
-                'Tap Run Complete AI at the top to execute Audio Validation, Transcription, Speakers, Quality, Risk Analysis, Property Matching, Pricing & Report.',
+                'BuildGuard automatically transcribes, reviews compliance, and verifies pricing once the call recording arrives.',
           )
         else
           ...run.stages.map(

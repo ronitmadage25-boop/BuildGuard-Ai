@@ -539,7 +539,7 @@ function TranscriptionDetailWorkspace({
       setError(
         err instanceof ApiError
           ? err.message
-          : 'Could not queue Qwen3 conversation analysis.',
+          : 'Could not queue conversation analysis.',
       )
     } finally {
       setAnalysisActionLoading(false)
@@ -1010,7 +1010,7 @@ function TranscriptionDetailWorkspace({
                     <div className="flex items-center gap-1.5">
                       <Users className="h-4 w-4 text-[#2563EB]" />
                       <h3 className="text-xs font-semibold uppercase tracking-wide text-[#0F172A]">
-                        Phase 6.2 · Speaker Analysis
+                        Speaker Separation &amp; Roles
                       </h3>
                     </div>
                     <Badge tone={diarMeta.tone}>{diarMeta.label}</Badge>
@@ -1092,8 +1092,8 @@ function TranscriptionDetailWorkspace({
                       <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#2563EB] border-t-transparent" />
                       <span>
                         {activeDiarStatus === 'QUEUED'
-                          ? 'Queued for local Pyannote Community-1 worker. Checking automatically...'
-                          : 'Detecting speaker turns locally on CPU...'}
+                          ? 'Queued for speaker separation analysis. Checking automatically...'
+                          : 'Detecting speaker turns...'}
                       </span>
                     </div>
                   )}
@@ -1105,7 +1105,7 @@ function TranscriptionDetailWorkspace({
                   )}
 
                   <p className="text-[11px] text-[#64748B]">
-                    Engine: <code className="font-mono text-[#0F172A]">pyannote/speaker-diarization-community-1</code> (CC-BY-4.0 · Local CPU)
+                    Assign verified speaker roles (Salesperson vs Customer) cleanly for conversation attribution.
                   </p>
                 </div>
 
@@ -1171,8 +1171,8 @@ function TranscriptionDetailWorkspace({
                       <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#2563EB] border-t-transparent" />
                       <span>
                         {activeTxStatus === 'QUEUED'
-                          ? 'Queued for Faster-Whisper worker...'
-                          : 'Transcribing locally on CPU...'}
+                          ? 'Queued for conversation transcription...'
+                          : 'Transcribing spoken audio...'}
                       </span>
                     </div>
                   )}
@@ -1278,7 +1278,7 @@ function TranscriptionDetailWorkspace({
                     <div className="flex items-center gap-1.5">
                       <ShieldAlert className="h-4 w-4 text-[#2563EB]" />
                       <h3 className="text-xs font-semibold uppercase tracking-wide text-[#0F172A]">
-                        Phase 6.3 · Contextual Risk Analysis
+                        Conversation Risk Analysis
                       </h3>
                     </div>
                     {analysisPriorityMeta ? (
@@ -1393,7 +1393,7 @@ function TranscriptionDetailWorkspace({
                     <div className="flex items-center gap-1.5">
                       <Scale className="h-4 w-4 text-[#2563EB]" />
                       <h3 className="text-xs font-semibold uppercase tracking-wide text-[#0F172A]">
-                        Phase 6.4 · Price Verification
+                        Approved Property Price Comparison
                       </h3>
                     </div>
                     {priceWorkspace?.latest_result ? (
@@ -1417,7 +1417,7 @@ function TranscriptionDetailWorkspace({
                     )}
                   </div>
                   <p className="text-[11px] text-[#64748B]">
-                    Compares spoken amounts against PostgreSQL approved property ledger versions (`{priceWorkspace?.inventory_unit_count ?? 0}` units).
+                    Compares discussed property figures against company-approved pricing ledger records ({priceWorkspace?.inventory_unit_count ?? 0} units).
                   </p>
                   <Button
                     type="button"

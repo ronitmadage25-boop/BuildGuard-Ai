@@ -1707,6 +1707,24 @@ export const transcriptionApi = {
     )
   },
 
+  getCustomerInsights(params?: {
+    date_from?: string
+    date_to?: string
+    employee_id?: string
+    project_id?: string
+  }): Promise<import('../types/api').CustomerInsightsResponse> {
+    const qs = buildQuery({
+      date_from: params?.date_from,
+      date_to: params?.date_to,
+      employee_id: params?.employee_id,
+      project_id: params?.project_id,
+    })
+    return apiRequest<import('../types/api').CustomerInsightsResponse>(
+      `/api/v1/ai/transcription/intelligence/customer-insights${qs}`,
+      { method: 'GET' },
+    )
+  },
+
   getProcessingQueue(): Promise<ProcessingQueueResponse> {
     return apiRequest<ProcessingQueueResponse>(
       '/api/v1/ai/transcription/intelligence/queue',

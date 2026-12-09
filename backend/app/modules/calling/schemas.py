@@ -289,6 +289,8 @@ class BusinessCallResponse(BaseModel):
     created_at: datetime
     events: list[CallStatusEventResponse] = []
     recording: CallRecordingSummaryResponse | None = None
+    ai_recording_id: uuid.UUID | None = None
+    ai_business_status: str | None = None
 
 
 class PaginatedBusinessCallsResponse(BaseModel):

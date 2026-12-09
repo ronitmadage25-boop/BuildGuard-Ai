@@ -35,11 +35,14 @@ from app.modules.transcription.intelligence_schemas import (
     ChartDateSeriesPoint,
     CompanyAiPreferencesResponse,
     CompanyAiPreferencesUpdateRequest,
+    CustomerConversationInsightItem,
+    CustomerInsightsResponse,
     EmployeeCallContextRow,
     EngineAvailabilityStatus,
     PaginatedNotificationsResponse,
     PaginatedUnifiedFindingsResponse,
     ProcessingQueueResponse,
+    RecentConversationInsightItem,
     StageDurationStat,
     UnifiedAiReportResponse,
     UnifiedFindingItemResponse,
@@ -55,6 +58,7 @@ from app.modules.transcription.models import (
     ConversationAnalysisFinding,
     ConversationAnalysisJob,
     ConversationAnalysisResult,
+    ExtractedMonetaryStatement,
     PriceVerificationFinding,
     PriceVerificationResult,
     PropertyPriceVerificationJob,
@@ -231,6 +235,8 @@ def get_unified_intelligence_overview_for_admin(
 
     total_rec = len(filtered_recs)
     analyzed_rec = 0
+    no_concerns_rec = 0
+    requires_review_rec = 0
     awaiting_rec = 0
     processing_rec = 0
     completed_reports = 0
@@ -253,12 +259,59 @@ def get_unified_intelligence_overview_for_admin(
     review_dist: dict[str, int] = defaultdict(int)
     quality_counts: dict[str, int] = defaultdict(int)
     daily_series: dict[str, dict[str, int]] = defaultdict(
-        lambda: {"recordings_analyzed": 0, "price_discrepancies": 0, "policy_findings": 0}
+        lambda: {
+            "recordings_analyzed": 0,
+            "conversations_requiring_review": 0,
+            "completed_reviews": 0,
+            "price_discrepancies": 0,
+            "policy_findings": 0,
+        }
     )
     emp_stats: dict[uuid.UUID, dict[str, int]] = defaultdict(
         lambda: {"calls": 0, "pending": 0, "confirmed": 0}
     )
     confirmed_vs_dismissed = {"CONFIRMED": 0, "DISMISSED_OR_FP": 0, "PENDING": 0}
+
+    # Resolve names and BusinessCall simulation flags in batch cleanly
+    ov_emp_ids = {r.employee_id for r in filtered_recs if r.employee_id is not None}
+    ov_cust_ids = {r.customer_id for r in filtered_recs if r.customer_id is not None}
+    ov_call_ids = {r.business_call_id for r in filtered_recs if r.business_call_id is not None}
+
+    ov_emp_names = (
+        {
+            u.id: ((u.profile.full_name if u.profile else None) or u.email)
+            for u in db.scalars(
+                select(User)
+                .options(selectinload(User.profile))
+                .where(User.company_id == cid, User.id.in_(ov_emp_ids))
+            ).all()
+        }
+        if ov_emp_ids
+        else {}
+    )
+    ov_cust_names = (
+        {
+            c.id: c.full_name
+            for c in db.scalars(
+                select(Customer).where(Customer.company_id == cid, Customer.id.in_(ov_cust_ids))
+            ).all()
+        }
+        if ov_cust_ids
+        else {}
+    )
+    sim_call_flags = (
+        dict(
+            db.execute(
+                select(BusinessCall.id, BusinessCall.is_simulated).where(
+                    BusinessCall.company_id == cid, BusinessCall.id.in_(ov_call_ids)
+                )
+            ).all()
+        )
+        if ov_call_ids
+        else {}
+    )
+
+    recent_conv_candidates: list[tuple[datetime, RecentConversationInsightItem]] = []
 
     for r in filtered_recs:
         latest_run = r.pipeline_runs[0] if r.pipeline_runs else None
@@ -272,6 +325,16 @@ def get_unified_intelligence_overview_for_admin(
         if latest_rep is not None:
             completed_reports += 1
 
+        has_ambiguous_prop = bool(
+            latest_pv is not None
+            and latest_pv.overall_outcome == "AMBIGUOUS_PROPERTY"
+            and any(
+                m.match_status in ("MULTIPLE_CANDIDATES", "NO_MATCH", "INSUFFICIENT_INFORMATION")
+                and not m.is_admin_confirmed
+                for m in latest_pv.property_matches
+            )
+        )
+
         if latest_run is not None:
             if latest_run.overall_status in ("QUEUED", "PROCESSING"):
                 processing_rec += 1
@@ -279,13 +342,12 @@ def get_unified_intelligence_overview_for_admin(
                 needs_input_rec += 1
             elif latest_run.overall_status == "FAILED":
                 failed_pipe_rec += 1
-        elif latest_pv is not None and latest_pv.overall_outcome == "AMBIGUOUS_PROPERTY":
-            if any(
-                m.match_status in ("MULTIPLE_CANDIDATES", "NO_MATCH", "INSUFFICIENT_INFORMATION")
-                and not m.is_admin_confirmed
-                for m in latest_pv.property_matches
-            ):
-                needs_input_rec += 1
+        elif has_ambiguous_prop:
+            needs_input_rec += 1
+
+        conv_has_pending_review = False
+        conv_has_high_prio_pending = False
+        conv_has_any_concern = False
 
         if latest_an is not None:
             analyzed_rec += 1
@@ -293,6 +355,7 @@ def get_unified_intelligence_overview_for_admin(
             daily_series[day_key]["recordings_analyzed"] += 1
             if latest_an.quality_warnings_json or latest_an.analysis_status == "INSUFFICIENT_EVIDENCE":
                 quality_warn_rec += 1
+                conv_has_pending_review = True
                 for w in latest_an.quality_warnings_json or []:
                     code = str(w.get("code") or "QUALITY_WARNING")
                     quality_counts[code] += 1
@@ -301,6 +364,7 @@ def get_unified_intelligence_overview_for_admin(
 
             for f in latest_an.findings:
                 total_policy += 1
+                conv_has_any_concern = True
                 daily_series[day_key]["policy_findings"] += 1
                 category_counts[f.category] += 1
                 review_dist[f.review_status] += 1
@@ -308,44 +372,186 @@ def get_unified_intelligence_overview_for_admin(
                     high_prio_policy += 1
                 if f.review_status == "PENDING_REVIEW":
                     pending_reviews += 1
+                    conv_has_pending_review = True
+                    if f.review_priority == "HIGH":
+                        conv_has_high_prio_pending = True
                     confirmed_vs_dismissed["PENDING"] += 1
                     if r.employee_id:
                         emp_stats[r.employee_id]["pending"] += 1
-                elif f.review_status in ("CONFIRMED", "ESCALATED"):
+                elif f.review_status in ("CONFIRMED_POLICY_CONCERN", "CONFIRMED", "ESCALATED"):
                     confirmed_policy += 1
                     confirmed_vs_dismissed["CONFIRMED"] += 1
+                    if f.reviewed_at:
+                        rev_day = f.reviewed_at.strftime("%Y-%m-%d")
+                        daily_series[rev_day]["completed_reviews"] += 1
                     if r.employee_id:
                         emp_stats[r.employee_id]["confirmed"] += 1
                 elif f.review_status == "FALSE_POSITIVE":
                     false_pos_policy += 1
                     confirmed_vs_dismissed["DISMISSED_OR_FP"] += 1
-                elif f.review_status in ("RESOLVED", "NOT_CONCERNING"):
+                    if f.reviewed_at:
+                        rev_day = f.reviewed_at.strftime("%Y-%m-%d")
+                        daily_series[rev_day]["completed_reviews"] += 1
+                elif f.review_status in ("RESOLVED", "INSUFFICIENT_EVIDENCE", "NOT_CONCERNING"):
                     resolved_policy += 1
                     confirmed_vs_dismissed["DISMISSED_OR_FP"] += 1
+                    if f.reviewed_at:
+                        rev_day = f.reviewed_at.strftime("%Y-%m-%d")
+                        daily_series[rev_day]["completed_reviews"] += 1
         else:
             if not (latest_run and latest_run.overall_status in ("QUEUED", "PROCESSING")):
                 awaiting_rec += 1
 
+        pv_has_disc = False
         if latest_pv is not None:
             p_day = (r.recorded_at or latest_pv.created_at).strftime("%Y-%m-%d")
+            seen_pv_keys: set[tuple[Any, ...]] = set()
             for pf in latest_pv.findings:
+                dedup_k = (pf.property_unit_id, pf.outcome, pf.quoted_amount)
+                if dedup_k in seen_pv_keys:
+                    continue
+                seen_pv_keys.add(dedup_k)
                 if pf.outcome in (
                     "POTENTIAL_OVERQUOTE",
                     "POTENTIAL_UNAUTHORIZED_DISCOUNT",
                     "UNVERIFIED_ADDITIONAL_CHARGE",
                 ):
+                    pv_has_disc = True
+                    conv_has_any_concern = True
                     price_disc_total += 1
                     daily_series[p_day]["price_discrepancies"] += 1
+                    category_counts["POTENTIAL_PRICE_DISCREPANCY"] += 1
                     review_dist[pf.review_status] += 1
                     if pf.review_status == "PENDING_REVIEW":
                         pending_reviews += 1
+                        conv_has_pending_review = True
+                        if pf.review_priority == "HIGH":
+                            conv_has_high_prio_pending = True
                         unverified_price_disc += 1
                         confirmed_vs_dismissed["PENDING"] += 1
                     elif pf.review_status == "CONFIRMED_PRICE_DISCREPANCY":
                         verified_price_disc += 1
                         confirmed_vs_dismissed["CONFIRMED"] += 1
-                    elif pf.review_status in ("FALSE_POSITIVE", "AUTHORIZED_DIFFERENCE", "RESOLVED"):
+                        if pf.reviewed_at:
+                            rev_day = pf.reviewed_at.strftime("%Y-%m-%d")
+                            daily_series[rev_day]["completed_reviews"] += 1
+                    elif pf.review_status in (
+                        "FALSE_POSITIVE",
+                        "AUTHORIZED_DIFFERENCE",
+                        "INSUFFICIENT_EVIDENCE",
+                        "RESOLVED",
+                    ):
                         confirmed_vs_dismissed["DISMISSED_OR_FP"] += 1
+                        if pf.reviewed_at:
+                            rev_day = pf.reviewed_at.strftime("%Y-%m-%d")
+                            daily_series[rev_day]["completed_reviews"] += 1
+                elif pf.outcome in (
+                    "AMBIGUOUS_PROPERTY",
+                    "NEEDS_ADMIN_VERIFICATION",
+                    "HISTORICAL_PRICE_UNAVAILABLE",
+                ):
+                    conv_has_pending_review = True
+
+        # Strict classification of No Concerns vs Requires Review
+        is_processing_or_failed = (
+            latest_run is not None
+            and latest_run.overall_status in ("QUEUED", "PROCESSING", "FAILED", "CANCELLED")
+        )
+        is_needs_input = (
+            (latest_run is not None and latest_run.overall_status == "NEEDS_ADMIN_INPUT")
+            or has_ambiguous_prop
+        )
+        if conv_has_pending_review or is_needs_input:
+            requires_review_rec += 1
+            if latest_an is not None:
+                day_key = (r.recorded_at or latest_an.created_at).strftime("%Y-%m-%d")
+                daily_series[day_key]["conversations_requiring_review"] += 1
+
+        is_strictly_clean = (
+            latest_an is not None
+            and latest_an.analysis_status == "COMPLETED"
+            and len(latest_an.findings) == 0
+            and not bool(latest_an.quality_warnings_json)
+            and not is_processing_or_failed
+            and not is_needs_input
+            and not pv_has_disc
+            and not conv_has_pending_review
+            and (
+                latest_pv is None
+                or latest_pv.overall_outcome
+                in ("PRICE_MATCHED", "NON_COMPARABLE_AMOUNTS", "INSUFFICIENT_PRICE_EVIDENCE")
+            )
+        )
+        if is_strictly_clean:
+            no_concerns_rec += 1
+
+        # Build recent conversation insights summary
+        if latest_run and latest_run.overall_status in ("QUEUED", "PROCESSING"):
+            biz_status = "ANALYZING"
+        elif latest_run and latest_run.overall_status == "FAILED":
+            biz_status = "ANALYSIS_FAILED"
+        elif is_needs_input:
+            biz_status = "INFORMATION_REQUIRED"
+        elif latest_an is None:
+            biz_status = "AWAITING_ANALYSIS"
+        elif conv_has_high_prio_pending:
+            biz_status = "HIGH_PRIORITY_CONCERN"
+        elif conv_has_pending_review:
+            biz_status = "REQUIRES_REVIEW"
+        elif conv_has_any_concern:
+            biz_status = "REVIEWED"
+        elif is_strictly_clean:
+            biz_status = "NO_CONCERNS_DETECTED"
+        else:
+            biz_status = "REQUIRES_REVIEW"
+
+        pending_cnt_for_conv = 0
+        if latest_an:
+            pending_cnt_for_conv += sum(
+                1 for f in latest_an.findings if f.review_status == "PENDING_REVIEW"
+            )
+        if latest_pv:
+            pending_cnt_for_conv += sum(
+                1
+                for pf in latest_pv.findings
+                if pf.review_status == "PENDING_REVIEW"
+                and pf.outcome
+                in (
+                    "POTENTIAL_OVERQUOTE",
+                    "POTENTIAL_UNAUTHORIZED_DISCOUNT",
+                    "UNVERIFIED_ADDITIONAL_CHARGE",
+                )
+            )
+        ref_dt = r.recorded_at or r.created_at
+        recent_conv_candidates.append(
+            (
+                ref_dt,
+                RecentConversationInsightItem(
+                    recording_id=r.id,
+                    business_call_id=r.business_call_id,
+                    source_type=r.source_type,
+                    is_simulated_call=bool(
+                        sim_call_flags.get(r.business_call_id, False)
+                    )
+                    if r.business_call_id
+                    else False,
+                    title=r.title,
+                    customer_id=r.customer_id,
+                    customer_name=ov_cust_names.get(r.customer_id)
+                    if r.customer_id
+                    else None,
+                    employee_id=r.employee_id,
+                    employee_name=ov_emp_names.get(r.employee_id)
+                    if r.employee_id
+                    else None,
+                    duration_seconds=r.duration_seconds,
+                    recorded_at=ref_dt,
+                    short_summary=(latest_an.conversation_overview[:220].strip() if latest_an and latest_an.conversation_overview else None),
+                    business_status=biz_status,
+                    pending_findings_count=pending_cnt_for_conv,
+                ),
+            )
+        )
 
     # Stage job counts & average stage durations from PostgreSQL
     completed_jobs = 0
@@ -423,9 +629,13 @@ def get_unified_intelligence_overview_for_admin(
             )
         emp_rows.sort(key=lambda x: x.recorded_calls_count, reverse=True)
 
+    recent_conv_candidates.sort(key=lambda x: x[0], reverse=True)
+
     return UnifiedIntelligenceOverviewResponse(
         total_authorized_recordings=total_rec,
         analyzed_recordings=analyzed_rec,
+        no_concerns_detected_conversations=no_concerns_rec,
+        conversations_requiring_review=requires_review_rec,
         awaiting_analysis_recordings=awaiting_rec,
         currently_processing_recordings=processing_rec,
         completed_ai_reports=completed_reports,
@@ -467,6 +677,7 @@ def get_unified_intelligence_overview_for_admin(
             for k, v in sorted(quality_counts.items(), key=lambda x: x[1], reverse=True)
         ],
         employee_context_counts=emp_rows,
+        recent_conversation_insights=[item for _, item in recent_conv_candidates[:12]],
     )
 
 
@@ -632,6 +843,7 @@ def list_unified_findings_for_admin(
                         source_kind="ANALYSIS_CONCERN",
                         is_informational_indicator=False,
                         recording_id=r.id,
+                        business_call_id=r.business_call_id,
                         recording_title=r.title,
                         recording_source_type=r.source_type,
                         recorded_at=r.recorded_at,
@@ -639,7 +851,9 @@ def list_unified_findings_for_admin(
                         customer_name=c_name,
                         employee_id=r.employee_id,
                         employee_name=e_name,
+                        project_id=rec_proj_id,
                         project_name=rec_proj_name,
+                        property_unit_id=rec_unit_id,
                         property_unit_label=rec_unit_label,
                         entity_id=f.id,
                         category=f.category,
@@ -647,6 +861,9 @@ def list_unified_findings_for_admin(
                         review_status=f.review_status,
                         exact_quote=f.exact_quote,
                         explanation=f.reason,
+                        surrounding_context=f.surrounding_context,
+                        alternative_interpretation=f.alternative_interpretation,
+                        recommended_action=f.recommended_action,
                         speaker_label=f.speaker_label,
                         verified_speaker_role=f.verified_speaker_role,
                         speaker_attribution_status="ASSIGNED" if f.verified_speaker_role else "UNASSIGNED",
@@ -667,6 +884,7 @@ def list_unified_findings_for_admin(
                         source_kind="TRANSCRIPT_QUALITY",
                         is_informational_indicator=True,
                         recording_id=r.id,
+                        business_call_id=r.business_call_id,
                         recording_title=r.title,
                         recording_source_type=r.source_type,
                         recorded_at=r.recorded_at,
@@ -674,7 +892,9 @@ def list_unified_findings_for_admin(
                         customer_name=c_name,
                         employee_id=r.employee_id,
                         employee_name=e_name,
+                        project_id=rec_proj_id,
                         project_name=rec_proj_name,
+                        property_unit_id=rec_unit_id,
                         property_unit_label=rec_unit_label,
                         entity_id=latest_an.id,
                         category=str(warn.get("code") or "TRANSCRIPT_QUALITY_WARNING"),
@@ -695,6 +915,7 @@ def list_unified_findings_for_admin(
                     source_kind="ADDITIONAL_PARTICIPANT",
                     is_informational_indicator=True,
                     recording_id=r.id,
+                    business_call_id=r.business_call_id,
                     recording_title=r.title,
                     recording_source_type=r.source_type,
                     recorded_at=r.recorded_at,
@@ -702,15 +923,17 @@ def list_unified_findings_for_admin(
                     customer_name=c_name,
                     employee_id=r.employee_id,
                     employee_name=e_name,
+                    project_id=rec_proj_id,
                     project_name=rec_proj_name,
+                    property_unit_id=rec_unit_id,
                     property_unit_label=rec_unit_label,
                     entity_id=latest_diar.id,
                     category="ADDITIONAL_SPEAKER_DETECTED",
                     review_priority="LOW",
                     review_status="INFORMATIONAL",
                     explanation=(
-                        f"Pyannote detected {latest_diar.detected_speaker_count} speakers (>2). "
-                        "Additional participant is informational only — verify speaker roles before assuming misconduct."
+                        f"Detected {latest_diar.detected_speaker_count} speaker voices in this recording (>2). "
+                        "This is informational only — confirm speaker roles before assuming misconduct."
                     ),
                     start_seconds=0.0,
                     end_seconds=r.duration_seconds,
@@ -719,7 +942,12 @@ def list_unified_findings_for_admin(
             )
 
         if latest_pv is not None:
+            seen_pv_keys: set[tuple[Any, ...]] = set()
             for pf in latest_pv.findings:
+                dedup_k = (pf.property_unit_id, pf.outcome, pf.quoted_amount)
+                if dedup_k in seen_pv_keys:
+                    continue
+                seen_pv_keys.add(dedup_k)
                 u_info = unit_info_map.get(pf.property_unit_id) if pf.property_unit_id else None
                 f_proj_name = u_info[1] if u_info else rec_proj_name
                 f_unit_lbl = u_info[2] if u_info else rec_unit_label
@@ -735,6 +963,7 @@ def list_unified_findings_for_admin(
                         source_kind="PRICE_DISCREPANCY",
                         is_informational_indicator=(pf.outcome == "PRICE_MATCHED"),
                         recording_id=r.id,
+                        business_call_id=r.business_call_id,
                         recording_title=r.title,
                         recording_source_type=r.source_type,
                         recorded_at=r.recorded_at,
@@ -742,7 +971,9 @@ def list_unified_findings_for_admin(
                         customer_name=c_name,
                         employee_id=r.employee_id,
                         employee_name=e_name,
+                        project_id=f_proj_id,
                         project_name=f_proj_name,
+                        property_unit_id=f_unit_id,
                         property_unit_label=f_unit_lbl,
                         entity_id=pf.id,
                         category=pf.outcome,
@@ -755,9 +986,16 @@ def list_unified_findings_for_admin(
                         speaker_attribution_status="ASSIGNED" if pf.verified_speaker_role else "UNASSIGNED",
                         start_seconds=pf.start_seconds,
                         end_seconds=pf.end_seconds,
+                        approved_base_price_inr=str(pf.approved_base_price) if pf.approved_base_price is not None else None,
+                        verified_charges_inr=str(pf.verified_additional_charges) if pf.verified_additional_charges is not None else None,
+                        verified_taxes_inr=str(pf.verified_applicable_taxes) if pf.verified_applicable_taxes is not None else None,
+                        authorized_discount_inr=str(pf.verified_authorized_discount) if pf.verified_authorized_discount is not None else None,
                         quoted_amount_inr=str(pf.quoted_amount) if pf.quoted_amount is not None else None,
                         expected_amount_inr=str(pf.expected_deal_value) if pf.expected_deal_value is not None else None,
                         unexplained_difference_inr=str(pf.unexplained_difference) if pf.unexplained_difference is not None else None,
+                        variance_percentage=str(pf.variance_percentage) if pf.variance_percentage is not None else None,
+                        pricing_version_used=pf.pricing_version_used,
+                        pricing_effective_at=pf.pricing_effective_at,
                         admin_review_notes=pf.admin_review_notes,
                         reviewed_by_user_id=pf.reviewed_by_user_id,
                         reviewed_at=pf.reviewed_at,
@@ -1379,4 +1617,252 @@ def ingest_authorized_business_recording(
         external_recording_id=ext_id_clean,
         pipeline_run=run_res,
         message="Authorized business recording validated, stored privately, and prepared for AI pipeline.",
+    )
+
+
+def _bucket_budget_inr(amount_inr: float) -> tuple[str, str]:
+    if amount_inr < 5_000_000:
+        return "UNDER_50L", "Under ₹50 L"
+    if amount_inr < 7_500_000:
+        return "50L_75L", "₹50 L – ₹75 L"
+    if amount_inr < 10_000_000:
+        return "75L_1CR", "₹75 L – ₹1 Cr"
+    if amount_inr < 15_000_000:
+        return "1CR_1_5CR", "₹1 Cr – ₹1.5 Cr"
+    return "ABOVE_1_5CR", "Above ₹1.5 Cr"
+
+
+def get_customer_insights_for_admin(
+    db: Session,
+    *,
+    admin_user: User,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    employee_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+) -> CustomerInsightsResponse:
+    """Aggregate structured customer requirements, BHK preferences, budgets & project demand from stored AI results."""
+    cid = admin_user.company_id
+    stmt = (
+        select(AudioRecording)
+        .options(
+            selectinload(AudioRecording.analysis_results),
+            selectinload(AudioRecording.price_verification_results).selectinload(
+                PriceVerificationResult.monetary_statements
+            ),
+            selectinload(AudioRecording.price_verification_results).selectinload(
+                PriceVerificationResult.property_matches
+            ),
+        )
+        .where(
+            AudioRecording.company_id == cid,
+            AudioRecording.status == "AVAILABLE",
+        )
+        .order_by(AudioRecording.recorded_at.desc().nulls_last(), AudioRecording.created_at.desc())
+    )
+    if employee_id is not None:
+        stmt = stmt.where(AudioRecording.employee_id == employee_id)
+
+    recs = db.scalars(stmt).unique().all()
+
+    emp_ids = {r.employee_id for r in recs if r.employee_id is not None}
+    cust_ids = {r.customer_id for r in recs if r.customer_id is not None}
+    call_ids = {r.business_call_id for r in recs if r.business_call_id is not None}
+
+    emp_names = (
+        {
+            u.id: ((u.profile.full_name if u.profile else None) or u.email)
+            for u in db.scalars(
+                select(User).options(selectinload(User.profile)).where(User.company_id == cid, User.id.in_(emp_ids))
+            ).all()
+        }
+        if emp_ids
+        else {}
+    )
+    cust_names = (
+        {
+            c.id: c.full_name
+            for c in db.scalars(
+                select(Customer).where(Customer.company_id == cid, Customer.id.in_(cust_ids))
+            ).all()
+        }
+        if cust_ids
+        else {}
+    )
+    sim_flags = (
+        dict(
+            db.execute(
+                select(BusinessCall.id, BusinessCall.is_simulated).where(
+                    BusinessCall.company_id == cid, BusinessCall.id.in_(call_ids)
+                )
+            ).all()
+        )
+        if call_ids
+        else {}
+    )
+    proj_names = dict(
+        db.execute(select(Project.id, Project.name).where(Project.company_id == cid)).all()
+    )
+    target_proj_name = proj_names.get(project_id) if project_id else None
+
+    config_counts: dict[str, int] = defaultdict(int)
+    budget_counts: dict[str, tuple[str, int]] = {}
+    project_counts: dict[str, int] = defaultdict(int)
+    req_counts: dict[str, int] = defaultdict(int)
+
+    analyzed_count = 0
+    with_req_count = 0
+    with_budget_count = 0
+    booking_or_visit_count = 0
+    insight_items: list[CustomerConversationInsightItem] = []
+
+    for r in recs:
+        ref_dt = r.recorded_at or r.created_at
+        if not _in_date_range(ref_dt, date_from, date_to):
+            continue
+        latest_an = r.analysis_results[0] if r.analysis_results else None
+        if latest_an is None:
+            continue
+        latest_pv = r.price_verification_results[0] if r.price_verification_results else None
+
+        discussed_projects: list[str] = []
+        preferred_bhk: str | None = None
+        for p in latest_an.discussed_properties_json or []:
+            pname = str(p.get("project_name") or "").strip()
+            if pname and pname not in discussed_projects:
+                discussed_projects.append(pname)
+            cfg_txt = str(p.get("property_configuration") or "").strip().upper()
+            if cfg_txt and not preferred_bhk:
+                preferred_bhk = cfg_txt
+
+        if latest_pv:
+            for m in latest_pv.property_matches:
+                if m.project_id and m.project_id in proj_names:
+                    pn = proj_names[m.project_id]
+                    if pn not in discussed_projects:
+                        discussed_projects.append(pn)
+
+        if target_proj_name and target_proj_name.lower() not in [d.lower() for d in discussed_projects]:
+            # Check property matches for project_id too
+            matched_pid = bool(
+                latest_pv and any(m.project_id == project_id for m in latest_pv.property_matches)
+            )
+            if not matched_pid:
+                continue
+
+        analyzed_count += 1
+        reqs = [str(x).strip() for x in (latest_an.discussed_requirements_json or []) if str(x).strip()]
+        commitments = [str(x).strip() for x in (latest_an.commitments_json or []) if str(x).strip()]
+
+        if not preferred_bhk:
+            for item in reqs:
+                upper_i = item.upper()
+                for cand in ("1 RK", "1 BHK", "2 BHK", "3 BHK", "4 BHK", "VILLA", "SHOP", "OFFICE", "PLOT"):
+                    if cand in upper_i or cand.replace(" ", "") in upper_i:
+                        preferred_bhk = cand
+                        break
+                if preferred_bhk:
+                    break
+
+        mentioned_budget_inr: str | None = None
+        mentioned_budget_text: str | None = None
+        if latest_pv:
+            for ms in latest_pv.monetary_statements:
+                if ms.classification == "CUSTOMER_BUDGET" and not ms.is_excluded_from_comparison:
+                    if ms.normalized_amount_inr is not None and mentioned_budget_inr is None:
+                        mentioned_budget_inr = str(ms.normalized_amount_inr)
+                    if ms.raw_amount_text and not mentioned_budget_text:
+                        mentioned_budget_text = ms.raw_amount_text
+        if not mentioned_budget_text:
+            for ma in latest_an.mentioned_amounts_json or []:
+                if str(ma.get("classification") or "").upper() == "CUSTOMER_BUDGET":
+                    mentioned_budget_text = str(ma.get("raw_text") or ma.get("context") or "").strip() or None
+                    if mentioned_budget_text:
+                        break
+
+        summary_lower = (latest_an.conversation_overview or "").lower()
+        commit_lower = " ".join(commitments).lower()
+        site_visit = ("site visit" in summary_lower) or ("site visit" in commit_lower) or any(
+            "visit" in x.lower() for x in reqs
+        )
+        booking_interest = (
+            ("book" in summary_lower)
+            or ("token" in summary_lower)
+            or ("book" in commit_lower)
+            or bool(
+                latest_pv
+                and any(
+                    ms.classification == "BOOKING_TOKEN"
+                    for ms in latest_pv.monetary_statements
+                )
+            )
+        )
+
+        if preferred_bhk:
+            config_counts[preferred_bhk] += 1
+        for pn in discussed_projects:
+            project_counts[pn] += 1
+        for rq in reqs:
+            req_counts[rq] += 1
+        if reqs or preferred_bhk:
+            with_req_count += 1
+        if mentioned_budget_inr is not None or mentioned_budget_text is not None:
+            with_budget_count += 1
+            if mentioned_budget_inr is not None:
+                try:
+                    b_key, b_label = _bucket_budget_inr(float(mentioned_budget_inr))
+                    prev_cnt = budget_counts[b_key][1] if b_key in budget_counts else 0
+                    budget_counts[b_key] = (b_label, prev_cnt + 1)
+                except ValueError:
+                    pass
+        if booking_interest or site_visit:
+            booking_or_visit_count += 1
+
+        insight_items.append(
+            CustomerConversationInsightItem(
+                recording_id=r.id,
+                business_call_id=r.business_call_id,
+                source_type=r.source_type,
+                is_simulated_call=bool(sim_flags.get(r.business_call_id, False))
+                if r.business_call_id
+                else False,
+                customer_id=r.customer_id,
+                customer_name=cust_names.get(r.customer_id) if r.customer_id else None,
+                employee_id=r.employee_id,
+                employee_name=emp_names.get(r.employee_id) if r.employee_id else None,
+                recorded_at=ref_dt,
+                preferred_bhk=preferred_bhk,
+                mentioned_budget_inr=mentioned_budget_inr,
+                mentioned_budget_text=mentioned_budget_text,
+                discussed_projects=discussed_projects,
+                discussed_requirements=reqs,
+                follow_up_commitments=commitments,
+                booking_interest=booking_interest,
+                site_visit_discussed=site_visit,
+                conversation_summary=(latest_an.conversation_overview or "").strip() or None,
+            )
+        )
+
+    return CustomerInsightsResponse(
+        analyzed_conversations_count=analyzed_count,
+        conversations_with_requirements_count=with_req_count,
+        conversations_with_budget_count=with_budget_count,
+        booking_or_site_visit_signals_count=booking_or_visit_count,
+        configurations_distribution=[
+            ChartCountItem(label=k, count=v, key=k)
+            for k, v in sorted(config_counts.items(), key=lambda x: x[1], reverse=True)
+        ],
+        budget_ranges_distribution=[
+            ChartCountItem(label=lbl, count=cnt, key=b_k)
+            for b_k, (lbl, cnt) in sorted(budget_counts.items())
+        ],
+        projects_distribution=[
+            ChartCountItem(label=k, count=v, key=k)
+            for k, v in sorted(project_counts.items(), key=lambda x: x[1], reverse=True)[:8]
+        ],
+        requirements_distribution=[
+            ChartCountItem(label=k, count=v, key=k)
+            for k, v in sorted(req_counts.items(), key=lambda x: x[1], reverse=True)[:10]
+        ],
+        items=insight_items[:40],
     )

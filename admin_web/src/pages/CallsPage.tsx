@@ -9,9 +9,10 @@ import {
   Settings,
   Volume2,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { SecureAudioPlayer } from '../components/SecureAudioPlayer'
+import { TranscriptionDetailModal } from '../components/TranscriptionDetailModal'
 import { Button } from '../components/ui/Button'
 import { AlertBanner, EmptyState } from '../components/ui/Feedback'
 import { Select } from '../components/ui/FormControls'
@@ -20,6 +21,7 @@ import { Modal } from '../components/ui/Modal'
 import { Badge, Card, Skeleton } from '../components/ui/Primitives'
 import { ApiError, callingApi, employeesApi } from '../lib/api'
 import {
+  BUSINESS_CONVERSATION_STATUS_META,
   CALL_STATUS_META,
   formatDateTime,
   formatDuration,
@@ -78,12 +80,39 @@ export function CallsPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const [selectedCallId, setSelectedCallId] = useState<string | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [selectedCallId, setSelectedCallId] = useState<string | null>(() =>
+    searchParams.get('callId'),
+  )
   const [selectedCall, setSelectedCall] = useState<BusinessCallItem | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
   const [syncingCall, setSyncingCall] = useState(false)
   const [retryingRowId, setRetryingRowId] = useState<string | null>(null)
+  const [conversationModalState, setConversationModalState] = useState<{
+    recordingId: string
+    initialTab?: 'speaker' | 'segments' | 'paragraph' | 'analysis' | 'price' | 'pipeline'
+    initialSeekSeconds?: number | null
+  } | null>(() => {
+    const qpRecordingId = searchParams.get('recordingId')
+    if (!qpRecordingId) return null
+    const qpTime = searchParams.get('t')
+    const parsedT = qpTime !== null ? Number(qpTime) : null
+    const qpAiTab = searchParams.get('aiTab') as
+      | 'speaker'
+      | 'segments'
+      | 'paragraph'
+      | 'analysis'
+      | 'price'
+      | 'pipeline'
+      | null
+    return {
+      recordingId: qpRecordingId,
+      initialTab: qpAiTab || 'speaker',
+      initialSeekSeconds:
+        parsedT !== null && !Number.isNaN(parsedT) ? parsedT : null,
+    }
+  })
 
   const buildFilterParams = useCallback(() => {
     const isSimulated =
@@ -186,6 +215,29 @@ export function CallsPage() {
       setDetailLoading(false)
     }
   }, [])
+
+  // Fetch deep-linked call details asynchronously cleanly without synchronous setState in effect
+  useEffect(() => {
+    const qpCallId = searchParams.get('callId')
+    if (!qpCallId) return
+    let active = true
+    callingApi
+      .getCall(qpCallId)
+      .then((detail) => {
+        if (!active) return
+        setSelectedCall(detail)
+        setDetailError(null)
+      })
+      .catch((err) => {
+        if (!active) return
+        setDetailError(
+          err instanceof ApiError ? err.message : 'Unable to load call details.',
+        )
+      })
+    return () => {
+      active = false
+    }
+  }, [searchParams])
 
   async function handleSyncSelectedCall() {
     if (!selectedCallId) return
@@ -726,6 +778,11 @@ export function CallsPage() {
           setSelectedCallId(null)
           setSelectedCall(null)
           setDetailError(null)
+          if (searchParams.has('callId')) {
+            const next = new URLSearchParams(searchParams)
+            next.delete('callId')
+            setSearchParams(next, { replace: true })
+          }
         }}
         title={
           selectedCall
@@ -836,18 +893,55 @@ export function CallsPage() {
               </AlertBanner>
             )}
 
-            <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
+            <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 text-xs space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-[#0F172A]">
-                  AI Transcript &amp; Risk Auditing
+                  Conversation Transcript, Summary &amp; Risk Audit
                 </span>
-                <Badge tone="warning">
-                  {selectedCall.recording?.ai_analysis_status || 'PENDING_PHASE_6'}
-                </Badge>
+                {selectedCall.ai_business_status ? (
+                  <Badge
+                    tone={
+                      BUSINESS_CONVERSATION_STATUS_META[selectedCall.ai_business_status]
+                        ?.tone || 'neutral'
+                    }
+                  >
+                    {BUSINESS_CONVERSATION_STATUS_META[selectedCall.ai_business_status]
+                      ?.label || selectedCall.ai_business_status}
+                  </Badge>
+                ) : (
+                  <Badge tone="neutral">
+                    {selectedCall.recording?.status === 'AVAILABLE'
+                      ? 'Awaiting Analysis'
+                      : 'Recording Pending'}
+                  </Badge>
+                )}
               </div>
-              <p className="mt-1 text-[#64748B]">
-                Multilingual speaker transcript and price-discrepancy verification will appear here in Phase 6 once enabled.
-              </p>
+              {selectedCall.ai_recording_id ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[#475569]">
+                    Inspect the full multilingual speaker transcript, audio playback, policy concerns, and price verification report.
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    onClick={() =>
+                      setConversationModalState({
+                        recordingId: selectedCall.ai_recording_id!,
+                        initialTab: 'speaker',
+                      })
+                    }
+                  >
+                    Open Conversation Intelligence
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-[#64748B]">
+                  {selectedCall.is_simulated
+                    ? 'Simulated calls are not automatically analyzed as employee conversations.'
+                    : 'Conversation summary and risk review appear here automatically once the authorized recording finishes analysis.'}
+                </p>
+              )}
             </div>
 
             <div>
@@ -887,6 +981,26 @@ export function CallsPage() {
           </div>
         ) : null}
       </Modal>
+
+      <TranscriptionDetailModal
+        recordingId={conversationModalState?.recordingId ?? null}
+        initialTab={conversationModalState?.initialTab}
+        initialSeekSeconds={conversationModalState?.initialSeekSeconds}
+        onClose={() => {
+          setConversationModalState(null)
+          if (searchParams.has('recordingId') || searchParams.has('t') || searchParams.has('aiTab')) {
+            const next = new URLSearchParams(searchParams)
+            next.delete('recordingId')
+            next.delete('t')
+            next.delete('aiTab')
+            setSearchParams(next, { replace: true })
+          }
+        }}
+        onUpdated={() => {
+          void loadDashboard()
+          if (selectedCallId) void loadCallDetail(selectedCallId)
+        }}
+      />
     </div>
   )
 }

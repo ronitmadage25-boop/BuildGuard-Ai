@@ -189,7 +189,7 @@ export function OverviewPage() {
               {readiness && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-semibold text-emerald-200 ring-1 ring-emerald-400/30">
                   <Database className="h-3 w-3" />
-                  PostgreSQL Connected
+                  Live Sync Connected
                 </span>
               )}
             </div>
@@ -561,7 +561,7 @@ export function OverviewPage() {
         </Card>
       </div>
 
-      {/* Operations & Phase 6 Readiness Strip */}
+      {/* Business Intelligence & Governance Strip */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Link to="/calls">
           <Card interactive className="p-5 flex items-center justify-between gap-4">
@@ -595,12 +595,11 @@ export function OverviewPage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <h4 className="text-sm font-bold text-[#0F172A]">
-                      Unified AI Intelligence Center
+                      AI Insights
                     </h4>
-                    <Badge tone="primary">Phase 6.5</Badge>
                   </div>
                   <p className="mt-0.5 text-xs text-[#64748B]">
-                    Automated local pipeline, findings review, and database-grounded price audits.
+                    Understand conversations, detect compliance concerns, and verify quoted property prices.
                   </p>
                 </div>
               </div>

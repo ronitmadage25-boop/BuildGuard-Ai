@@ -426,14 +426,29 @@ export const PIPELINE_STATUS_META: Record<
 }
 
 export const PIPELINE_STAGE_LABELS: Record<PipelineStageName, string> = {
-  AUDIO_VALIDATION: '1. Audio Validation',
-  TRANSCRIPTION: '2. Transcription (Whisper)',
-  SPEAKER_DIARIZATION: '3. Speaker Analysis (Pyannote)',
-  TRANSCRIPT_QUALITY: '4. Transcript Quality',
-  CONVERSATION_ANALYSIS: '5. Conversation Analysis (Qwen3)',
+  AUDIO_VALIDATION: '1. Audio Verification',
+  TRANSCRIPTION: '2. Speech Transcription',
+  SPEAKER_DIARIZATION: '3. Speaker Separation',
+  TRANSCRIPT_QUALITY: '4. Audio & Text Quality Check',
+  CONVERSATION_ANALYSIS: '5. Conversation Risk Review',
   PROPERTY_MATCHING: '6. Property Matching',
-  PRICE_VERIFICATION: '7. Price Verification',
-  REPORT_GENERATION: '8. Unified Report',
+  PRICE_VERIFICATION: '7. Approved Price Comparison',
+  REPORT_GENERATION: '8. Summary Report',
+}
+
+export const BUSINESS_CONVERSATION_STATUS_META: Record<
+  string,
+  { label: string; tone: BadgeTone }
+> = {
+  AWAITING_ANALYSIS: { label: 'Awaiting Analysis', tone: 'neutral' },
+  ANALYZING: { label: 'Analyzing Conversation', tone: 'primary' },
+  NO_CONCERNS_DETECTED: { label: 'No Concerns Detected', tone: 'success' },
+  REQUIRES_REVIEW: { label: 'Requires Review', tone: 'warning' },
+  HIGH_PRIORITY_CONCERN: { label: 'High-Priority Concern', tone: 'error' },
+  INFORMATION_REQUIRED: { label: 'Information Required', tone: 'warning' },
+  RECORDING_UNAVAILABLE: { label: 'Recording Unavailable', tone: 'neutral' },
+  ANALYSIS_FAILED: { label: 'Analysis Failed', tone: 'error' },
+  REVIEWED: { label: 'Reviewed', tone: 'success' },
 }
 
 export const NOTIFICATION_EVENT_LABELS: Record<

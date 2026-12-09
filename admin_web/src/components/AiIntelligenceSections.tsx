@@ -441,7 +441,7 @@ export function UnifiedReviewSection({
 
       {loading ? (
         <Card className="p-6 text-center text-xs text-[#64748B]">
-          Loading findings from PostgreSQL...
+          Loading findings...
         </Card>
       ) : findings.length === 0 ? (
         <Card className="p-8">

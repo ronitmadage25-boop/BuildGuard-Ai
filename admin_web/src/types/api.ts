@@ -741,6 +741,8 @@ export interface BusinessCallItem {
   created_at: string
   events: CallStatusEventItem[]
   recording: CallRecordingSummaryItem | null
+  ai_recording_id?: string | null
+  ai_business_status?: string | null
 }
 
 export interface EmployeeCallingSummaryItem {
@@ -1660,8 +1662,61 @@ export interface ChartCountItem {
 export interface ChartDateSeriesPoint {
   date: string
   recordings_analyzed: number
+  conversations_requiring_review: number
+  completed_reviews: number
   price_discrepancies: number
   policy_findings: number
+}
+
+export interface RecentConversationInsightItem {
+  recording_id: string
+  business_call_id: string | null
+  source_type: string
+  is_simulated_call: boolean
+  title: string
+  customer_id: string | null
+  customer_name: string | null
+  employee_id: string | null
+  employee_name: string | null
+  duration_seconds: number | null
+  recorded_at: string | null
+  short_summary: string | null
+  business_status: string
+  pending_findings_count: number
+}
+
+export interface CustomerConversationInsightItem {
+  recording_id: string
+  business_call_id: string | null
+  source_type: string
+  is_simulated_call: boolean
+  customer_id: string | null
+  customer_name: string | null
+  employee_id: string | null
+  employee_name: string | null
+  recorded_at: string | null
+  preferred_bhk: string | null
+  mentioned_budget_inr: string | null
+  mentioned_budget_text: string | null
+  discussed_projects: string[]
+  discussed_requirements: string[]
+  follow_up_commitments: string[]
+  booking_interest: boolean
+  site_visit_discussed: boolean
+  conversation_summary: string | null
+}
+
+export interface CustomerInsightsResponse {
+  analyzed_conversations_count: number
+  conversations_with_requirements_count: number
+  conversations_with_budget_count: number
+  booking_or_site_visit_signals_count: number
+  configurations_distribution: ChartCountItem[]
+  budget_ranges_distribution: ChartCountItem[]
+  projects_distribution: ChartCountItem[]
+  requirements_distribution: ChartCountItem[]
+  items: CustomerConversationInsightItem[]
+  advisory_note: string
 }
 
 export interface StageDurationStat {
@@ -1681,6 +1736,8 @@ export interface EmployeeCallContextRow {
 export interface UnifiedIntelligenceOverviewResponse {
   total_authorized_recordings: number
   analyzed_recordings: number
+  no_concerns_detected_conversations: number
+  conversations_requiring_review: number
   awaiting_analysis_recordings: number
   currently_processing_recordings: number
   completed_ai_reports: number
@@ -1706,6 +1763,7 @@ export interface UnifiedIntelligenceOverviewResponse {
   avg_duration_by_stage: StageDurationStat[]
   quality_issues_breakdown: ChartCountItem[]
   employee_context_counts: EmployeeCallContextRow[]
+  recent_conversation_insights: RecentConversationInsightItem[]
   overview_disclaimer: string
 }
 
@@ -1714,6 +1772,7 @@ export interface UnifiedFindingItem {
   source_kind: UnifiedFindingKind
   is_informational_indicator: boolean
   recording_id: string
+  business_call_id: string | null
   recording_title: string
   recording_source_type: string
   recorded_at: string | null
@@ -1721,7 +1780,9 @@ export interface UnifiedFindingItem {
   customer_name: string | null
   employee_id: string | null
   employee_name: string | null
+  project_id: string | null
   project_name: string | null
+  property_unit_id: string | null
   property_unit_label: string | null
   entity_id: string
   category: string
@@ -1729,14 +1790,24 @@ export interface UnifiedFindingItem {
   review_status: string
   exact_quote: string | null
   explanation: string
+  surrounding_context: string | null
+  alternative_interpretation: string | null
+  recommended_action: string | null
   speaker_label: string | null
   verified_speaker_role: string | null
   speaker_attribution_status: string | null
   start_seconds: number | null
   end_seconds: number | null
+  approved_base_price_inr: string | null
+  verified_charges_inr: string | null
+  verified_taxes_inr: string | null
+  authorized_discount_inr: string | null
   quoted_amount_inr: string | null
   expected_amount_inr: string | null
   unexplained_difference_inr: string | null
+  variance_percentage: string | null
+  pricing_version_used: number | null
+  pricing_effective_at: string | null
   admin_review_notes: string | null
   reviewed_by_user_id: string | null
   reviewed_at: string | null

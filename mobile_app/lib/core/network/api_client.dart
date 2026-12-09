@@ -1387,12 +1387,39 @@ class ApiClient {
   // Phase 6.5 Admin-only Unified AI Intelligence Center APIs
   // ---------------------------------------------------------------------------
 
-  Future<UnifiedIntelligenceOverviewMobile> getAiIntelligenceOverview() async {
-    final data = await _authorizedRequest(
-      'GET',
-      '/api/v1/ai/transcription/intelligence/overview',
-    ) as Map<String, dynamic>;
+  Future<UnifiedIntelligenceOverviewMobile> getAiIntelligenceOverview({
+    String? dateFrom,
+    String? dateTo,
+    String? employeeId,
+    String? projectId,
+  }) async {
+    final path = _withQuery('/api/v1/ai/transcription/intelligence/overview', {
+      'date_from': dateFrom,
+      'date_to': dateTo,
+      'employee_id': employeeId,
+      'project_id': projectId,
+    });
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
     return UnifiedIntelligenceOverviewMobile.fromJson(data);
+  }
+
+  Future<CustomerInsightsMobileResponse> getAiCustomerInsights({
+    String? dateFrom,
+    String? dateTo,
+    String? employeeId,
+    String? projectId,
+  }) async {
+    final path = _withQuery(
+      '/api/v1/ai/transcription/intelligence/customer-insights',
+      {
+        'date_from': dateFrom,
+        'date_to': dateTo,
+        'employee_id': employeeId,
+        'project_id': projectId,
+      },
+    );
+    final data = await _authorizedRequest('GET', path) as Map<String, dynamic>;
+    return CustomerInsightsMobileResponse.fromJson(data);
   }
 
   Future<PaginatedList<AiRecordingSummaryMobile>> listAiRecordings({
@@ -1484,16 +1511,26 @@ class ApiClient {
 
   Future<PaginatedList<UnifiedFindingMobile>> listUnifiedFindings({
     String? sourceKind,
+    String? category,
     String? priority,
     String? reviewStatus,
+    String? employeeId,
+    String? projectId,
+    String? dateFrom,
+    String? dateTo,
     String? search,
     int page = 1,
     int pageSize = 25,
   }) async {
     final path = _withQuery('/api/v1/ai/transcription/intelligence/findings', {
       'source_kind': sourceKind,
+      'category': category,
       'priority': priority,
       'review_status': reviewStatus,
+      'employee_id': employeeId,
+      'project_id': projectId,
+      'date_from': dateFrom,
+      'date_to': dateTo,
       'search': search,
       'page': '$page',
       'page_size': '$pageSize',

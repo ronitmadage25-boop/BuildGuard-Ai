@@ -192,8 +192,63 @@ class ChartCountItem(BaseModel):
 class ChartDateSeriesPoint(BaseModel):
     date: str
     recordings_analyzed: int = 0
+    conversations_requiring_review: int = 0
+    completed_reviews: int = 0
     price_discrepancies: int = 0
     policy_findings: int = 0
+
+
+class RecentConversationInsightItem(BaseModel):
+    recording_id: uuid.UUID
+    business_call_id: uuid.UUID | None = None
+    source_type: str
+    is_simulated_call: bool = False
+    title: str
+    customer_id: uuid.UUID | None = None
+    customer_name: str | None = None
+    employee_id: uuid.UUID | None = None
+    employee_name: str | None = None
+    duration_seconds: float | None = None
+    recorded_at: datetime | None = None
+    short_summary: str | None = None
+    business_status: str
+    pending_findings_count: int = 0
+
+
+class CustomerConversationInsightItem(BaseModel):
+    recording_id: uuid.UUID
+    business_call_id: uuid.UUID | None = None
+    source_type: str
+    is_simulated_call: bool = False
+    customer_id: uuid.UUID | None = None
+    customer_name: str | None = None
+    employee_id: uuid.UUID | None = None
+    employee_name: str | None = None
+    recorded_at: datetime | None = None
+    preferred_bhk: str | None = None
+    mentioned_budget_inr: str | None = None
+    mentioned_budget_text: str | None = None
+    discussed_projects: list[str] = Field(default_factory=list)
+    discussed_requirements: list[str] = Field(default_factory=list)
+    follow_up_commitments: list[str] = Field(default_factory=list)
+    booking_interest: bool = False
+    site_visit_discussed: bool = False
+    conversation_summary: str | None = None
+
+
+class CustomerInsightsResponse(BaseModel):
+    analyzed_conversations_count: int = 0
+    conversations_with_requirements_count: int = 0
+    conversations_with_budget_count: int = 0
+    booking_or_site_visit_signals_count: int = 0
+    configurations_distribution: list[ChartCountItem] = Field(default_factory=list)
+    budget_ranges_distribution: list[ChartCountItem] = Field(default_factory=list)
+    projects_distribution: list[ChartCountItem] = Field(default_factory=list)
+    requirements_distribution: list[ChartCountItem] = Field(default_factory=list)
+    items: list[CustomerConversationInsightItem] = Field(default_factory=list)
+    advisory_note: str = (
+        "Insights summarize statements extracted from analyzed conversations only and never modify customer records automatically."
+    )
 
 
 class StageDurationStat(BaseModel):
@@ -214,6 +269,8 @@ class UnifiedIntelligenceOverviewResponse(BaseModel):
     # Recording metrics (strictly recording-level counts)
     total_authorized_recordings: int
     analyzed_recordings: int
+    no_concerns_detected_conversations: int = 0
+    conversations_requiring_review: int = 0
     awaiting_analysis_recordings: int
     currently_processing_recordings: int
     completed_ai_reports: int
@@ -247,10 +304,12 @@ class UnifiedIntelligenceOverviewResponse(BaseModel):
     avg_duration_by_stage: list[StageDurationStat] = Field(default_factory=list)
     quality_issues_breakdown: list[ChartCountItem] = Field(default_factory=list)
     employee_context_counts: list[EmployeeCallContextRow] = Field(default_factory=list)
+    recent_conversation_insights: list[RecentConversationInsightItem] = Field(
+        default_factory=list
+    )
 
     overview_disclaimer: str = (
-        "All counts reflect verified PostgreSQL records. Potential price differences and policy flags "
-        "require human review and are not automatic determinations of financial loss or misconduct."
+        "All metrics reflect verified conversation records. Unprocessed, failed, or incomplete conversations are never counted as concern-free."
     )
 
 
@@ -259,6 +318,7 @@ class UnifiedFindingItemResponse(BaseModel):
     source_kind: UnifiedFindingKind
     is_informational_indicator: bool
     recording_id: uuid.UUID
+    business_call_id: uuid.UUID | None = None
     recording_title: str
     recording_source_type: str
     recorded_at: datetime | None = None
@@ -266,7 +326,9 @@ class UnifiedFindingItemResponse(BaseModel):
     customer_name: str | None = None
     employee_id: uuid.UUID | None = None
     employee_name: str | None = None
+    project_id: uuid.UUID | None = None
     project_name: str | None = None
+    property_unit_id: uuid.UUID | None = None
     property_unit_label: str | None = None
 
     entity_id: uuid.UUID
@@ -275,16 +337,26 @@ class UnifiedFindingItemResponse(BaseModel):
     review_status: str
     exact_quote: str | None = None
     explanation: str
+    surrounding_context: str | None = None
+    alternative_interpretation: str | None = None
+    recommended_action: str | None = None
     speaker_label: str | None = None
     verified_speaker_role: str | None = None
     speaker_attribution_status: str | None = None
     start_seconds: float | None = None
     end_seconds: float | None = None
 
-    # Optional Phase 6.4 money figures (kept cleanly as INR string)
+    # Optional approved vs quoted breakdown
+    approved_base_price_inr: str | None = None
+    verified_charges_inr: str | None = None
+    verified_taxes_inr: str | None = None
+    authorized_discount_inr: str | None = None
     quoted_amount_inr: str | None = None
     expected_amount_inr: str | None = None
     unexplained_difference_inr: str | None = None
+    variance_percentage: str | None = None
+    pricing_version_used: int | None = None
+    pricing_effective_at: datetime | None = None
 
     admin_review_notes: str | None = None
     reviewed_by_user_id: uuid.UUID | None = None

@@ -660,7 +660,7 @@ class _AdminOverviewTab extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'AI Intelligence Center',
+                              'AI Insights',
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
@@ -668,7 +668,7 @@ class _AdminOverviewTab extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              'Call risk review & price audits',
+                              'Understand conversations & protect pricing',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: AppColors.secondaryText,
@@ -747,7 +747,7 @@ class _AdminOverviewTab extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          'Review team recordings & Phase 6 AI readiness.',
+                          'Review team call recordings and conversation insights.',
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.secondaryText,

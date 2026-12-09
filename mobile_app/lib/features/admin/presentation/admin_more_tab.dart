@@ -51,7 +51,7 @@ Future<void> openAdminMoreDestination(
     AdminMoreSection.construction => 'Construction Progress',
     AdminMoreSection.calls => 'Calls and Recordings',
     AdminMoreSection.callingSettings => 'Calling Settings',
-    AdminMoreSection.aiCenter => 'AI Intelligence Center',
+    AdminMoreSection.aiCenter => 'AI Insights',
     AdminMoreSection.alerts => 'Notifications and Alerts',
     AdminMoreSection.profile => 'Profile and Settings',
   };
@@ -191,9 +191,9 @@ class AdminMoreTab extends StatelessWidget {
         const SizedBox(height: 10),
         MoreMenuTile(
           icon: Icons.auto_awesome_outlined,
-          title: 'AI Intelligence Center',
+          title: 'AI Insights',
           description:
-              'Automated AI recordings, findings review, price verification & health',
+              'Understand conversations, price verification & customer interests',
           onTap: () => _open(context, AdminMoreSection.aiCenter),
         ),
         const SizedBox(height: 10),

@@ -57,7 +57,7 @@ export function SettingsPage() {
               Administrator Profile
             </h2>
             <p className="text-xs text-[#64748B]">
-              Verified identity and tenant details from PostgreSQL.
+              Verified identity and company workspace details.
             </p>
           </div>
           <ShieldCheck className="h-5 w-5 text-[#2563EB]" strokeWidth={1.8} />

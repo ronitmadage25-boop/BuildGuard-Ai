@@ -1701,15 +1701,13 @@ void main() {
   );
 
   testWidgets(
-    'Phase 6.5: Admin AI Center renders overview, recordings, findings review, alerts, audio playback & pipeline controls',
+    'Admin AI Insights renders 5 business tabs, Customer Insights, audio playback, review workflow & advanced settings',
     (WidgetTester tester) async {
       final storage = InMemorySessionStorage();
       await storage.writeTokens(
         const AuthTokens(accessToken: 'admin-tok', refreshToken: 'admin-ref'),
       );
       var reviewed = false;
-      var markedAllRead = false;
-      var pipelineStarted = false;
       final fakeEngine = FakeCallingAudioEngine();
 
       final mockClient = MockClient((request) async {
@@ -1719,6 +1717,8 @@ void main() {
             jsonEncode({
               'total_authorized_recordings': 4,
               'analyzed_recordings': 3,
+              'no_concerns_detected_conversations': 2,
+              'conversations_requiring_review': 1,
               'awaiting_analysis_recordings': 1,
               'currently_processing_recordings': 0,
               'completed_ai_reports': 3,
@@ -1733,11 +1733,72 @@ void main() {
               'price_discrepancy_count': 1,
               'verified_price_discrepancies': 0,
               'unverified_price_discrepancies': 1,
-              'unread_notifications_count': markedAllRead ? 0 : 1,
+              'unread_notifications_count': 1,
               'findings_by_category': [
-                {'label': 'Unauthorized Personal Payment', 'count': 2, 'key': 'UNAUTHORIZED_PERSONAL_PAYMENT'},
+                {
+                  'label': 'Personal Payment Request',
+                  'count': 2,
+                  'key': 'UNAUTHORIZED_PERSONAL_PAYMENT',
+                },
+              ],
+              'recent_conversation_insights': [
+                {
+                  'recording_id': 'rec-65',
+                  'business_call_id': 'call-65',
+                  'title': 'Tanishq A-302 Call',
+                  'source_type': 'BUSINESS_CALL',
+                  'customer_name': 'Amit Deshmukh',
+                  'employee_name': 'Rohit Patil',
+                  'project_name': 'Skyline Residency',
+                  'duration_seconds': 24.0,
+                  'short_summary': 'Discussed 2 BHK A-302 quote and payment terms.',
+                  'business_status': reviewed ? 'REVIEWED' : 'HIGH_PRIORITY_CONCERN',
+                  'pending_reviews_count': reviewed ? 0 : 1,
+                  'has_price_discrepancy': false,
+                  'quality_warnings_count': 0,
+                },
               ],
               'overview_disclaimer': 'Requires human verification.',
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/ai/transcription/intelligence/customer-insights') {
+          return http.Response(
+            jsonEncode({
+              'total_customers_with_insights': 1,
+              'total_analyzed_customer_conversations': 1,
+              'site_visit_interest_total': 1,
+              'booking_interest_total': 1,
+              'top_discussed_projects': [
+                {'label': 'Skyline Residency', 'count': 1},
+              ],
+              'top_configurations': [
+                {'label': '2 BHK', 'count': 1},
+              ],
+              'top_budget_ranges': [
+                {'label': '50L - 60L', 'count': 1},
+              ],
+              'common_requirements': [
+                {'label': 'Covered Parking', 'count': 1},
+              ],
+              'customers': [
+                {
+                  'customer_id': 'cust-65',
+                  'customer_name': 'Amit Deshmukh',
+                  'total_conversations': 1,
+                  'analyzed_conversations': 1,
+                  'discussed_projects': ['Skyline Residency'],
+                  'preferred_configurations': ['2 BHK'],
+                  'budget_range_inr': '50L - 60L',
+                  'site_visit_interest_count': 1,
+                  'booking_interest_count': 1,
+                  'follow_up_commitments': ['Send floor plan by Saturday'],
+                  'discussed_requirements': ['Covered Parking'],
+                  'latest_recording_id': 'rec-65',
+                  'latest_summary': 'Interested in 2 BHK unit A-302.',
+                },
+              ],
             }),
             200,
           );
@@ -1755,8 +1816,8 @@ void main() {
                   'created_at': '2026-12-08T10:00:00Z',
                   'customer_name': 'Amit Deshmukh',
                   'employee_name': 'Rohit Patil',
-                  'pipeline_status': pipelineStarted ? 'QUEUED' : 'COMPLETED',
-                  'pipeline_completed_stages': pipelineStarted ? 1 : 8,
+                  'pipeline_status': 'COMPLETED',
+                  'pipeline_completed_stages': 8,
                   'pipeline_total_stages': 8,
                   'diarization_status': 'COMPLETED',
                   'analysis_status': 'COMPLETED',
@@ -1881,49 +1942,6 @@ void main() {
           reviewed = true;
           return http.Response(jsonEncode({'id': 'af-1', 'review_status': 'CONFIRMED_POLICY_CONCERN'}), 200);
         }
-        if (path == '/api/v1/ai/transcription/recordings/rec-65/pipeline/run' && request.method == 'POST') {
-          pipelineStarted = true;
-          return http.Response(
-            jsonEncode({
-              'id': 'run-2',
-              'audio_recording_id': 'rec-65',
-              'overall_status': 'QUEUED',
-              'current_stage': 'AUDIO_VALIDATION',
-              'completed_stages_count': 0,
-              'total_stages_count': 8,
-              'retry_count': 0,
-              'is_stale': false,
-              'created_at': '2026-12-08T10:05:00Z',
-              'stages': [],
-            }),
-            202,
-          );
-        }
-        if (path == '/api/v1/ai/transcription/intelligence/notifications') {
-          return http.Response(
-            jsonEncode({
-              'items': [
-                {
-                  'id': 'notif-1',
-                  'event_type': 'HIGH_PRIORITY_FINDING',
-                  'severity': 'HIGH',
-                  'title': 'High-Priority Policy Alert',
-                  'message': 'Review flagged segment in Tanishq A-302 Call.',
-                  'is_read': markedAllRead,
-                  'created_at': '2026-12-08T10:01:00Z',
-                  'audio_recording_id': 'rec-65',
-                },
-              ],
-              'total': 1,
-              'unread_count': markedAllRead ? 0 : 1,
-            }),
-            200,
-          );
-        }
-        if (path == '/api/v1/ai/transcription/intelligence/notifications/read-all') {
-          markedAllRead = true;
-          return http.Response(jsonEncode({'marked_read': 1}), 200);
-        }
         if (path == '/api/v1/ai/transcription/intelligence/queue') {
           return http.Response(
             jsonEncode({
@@ -1970,20 +1988,30 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('AI Intelligence Center'), findsOneWidget);
-      expect(find.text('3/4'), findsOneWidget);
-
-      // Switch to Recordings tab and open Recording Detail Workspace + play audio
-      await tester.tap(find.text('Recordings'));
-      await tester.pumpAndSettle();
-      expect(find.text('Tanishq A-302 Call'), findsOneWidget);
-
-      await tester.tap(find.text('Open Workspace'));
-      await tester.pumpAndSettle();
-      expect(
-        find.textContaining('A-302 price is 60 lakh'),
-        findsOneWidget,
+      // New executive header & no Phase 6 / manual upload UI
+      expect(find.text('AI Insights'), findsOneWidget);
+      expect(find.text('Understand conversations. Protect your business.'), findsOneWidget);
+      expect(find.text('No Concerns Detected'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Recent Conversation Insights'),
+        250,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ).first,
       );
+      expect(find.text('Recent Conversation Insights'), findsOneWidget);
+
+      // Risk & Compliance -> open conversation & play audio
+      await tester.tap(find.text('Risk & Compliance'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Personal Payment Request'), findsOneWidget);
+
+      await tester.tap(find.textContaining('Play ').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Transcript'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('A-302 price is 60 lakh'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.play_arrow).first);
       await tester.pumpAndSettle();
       expect(fakeEngine.loaded, isTrue);
@@ -1992,30 +2020,43 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      // Switch to Findings and verify Review modal submits audit decision
-      await tester.tap(find.text('Findings'));
+      // Customer Insights tab renders aggregated database insights
+      await tester.ensureVisible(find.text('Customer Insights'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Review'));
+      await tester.tap(find.text('Customer Insights'));
+      await tester.pumpAndSettle();
+      expect(find.text('Customer Demand Highlights'), findsOneWidget);
+      expect(find.text('Amit Deshmukh'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Discussed Budget: 50L - 60L'),
+        250,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      expect(find.text('Discussed Budget: 50L - 60L'), findsOneWidget);
+
+      // Review Center submits decision cleanly
+      await tester.ensureVisible(find.textContaining('Review Center'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Review Center'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review Finding').first);
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextField).last,
         'Verified genuine personal UPI quote',
       );
-      await tester.tap(find.text('Submit Review'));
+      await tester.tap(find.text('Save Review Decision'));
       await tester.pumpAndSettle();
       expect(reviewed, isTrue);
 
-      // Switch to Alerts & System Health
-      await tester.tap(find.textContaining('Alerts'));
+      // Advanced Settings sheet keeps engine diagnostics accessible only inside restricted drawer
+      await tester.tap(find.byIcon(Icons.tune_outlined));
       await tester.pumpAndSettle();
-      expect(find.text('High-Priority Policy Alert'), findsOneWidget);
-      await tester.tap(find.text('Mark all as read'));
-      await tester.pumpAndSettle();
-      expect(markedAllRead, isTrue);
-
-      await tester.tap(find.text('Pipeline & Health'));
-      await tester.pumpAndSettle();
-      expect(find.text('Local AI Stack: HEALTHY'), findsOneWidget);
+      expect(find.text('Advanced AI Settings & Recovery'), findsOneWidget);
+      expect(find.text('Processing Engines'), findsOneWidget);
     },
   );
 

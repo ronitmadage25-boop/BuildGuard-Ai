@@ -20,6 +20,10 @@ class UnifiedIntelligenceOverviewMobile {
     required this.unreadNotificationsCount,
     required this.findingsByCategory,
     required this.overviewDisclaimer,
+    this.noConcernsDetectedConversations = 0,
+    this.conversationsRequiringReview = 0,
+    this.analysisVolumeSeries = const [],
+    this.recentConversationInsights = const [],
   });
 
   final int totalAuthorizedRecordings;
@@ -41,11 +45,24 @@ class UnifiedIntelligenceOverviewMobile {
   final int unreadNotificationsCount;
   final List<AiChartCountPoint> findingsByCategory;
   final String overviewDisclaimer;
+  final int noConcernsDetectedConversations;
+  final int conversationsRequiringReview;
+  final List<AiChartDateSeriesMobile> analysisVolumeSeries;
+  final List<RecentConversationInsightMobile> recentConversationInsights;
 
   factory UnifiedIntelligenceOverviewMobile.fromJson(Map<String, dynamic> j) {
     final cats = (j['findings_by_category'] as List<dynamic>? ?? const [])
         .map((e) => AiChartCountPoint.fromJson(e as Map<String, dynamic>))
         .toList();
+    final vol = (j['analysis_volume_series'] as List<dynamic>? ?? const [])
+        .map((e) =>
+            AiChartDateSeriesMobile.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final recents =
+        (j['recent_conversation_insights'] as List<dynamic>? ?? const [])
+            .map((e) => RecentConversationInsightMobile.fromJson(
+                e as Map<String, dynamic>))
+            .toList();
     return UnifiedIntelligenceOverviewMobile(
       totalAuthorizedRecordings:
           (j['total_authorized_recordings'] as num?)?.toInt() ?? 0,
@@ -80,8 +97,228 @@ class UnifiedIntelligenceOverviewMobile {
       overviewDisclaimer:
           (j['overview_disclaimer'] as String?) ??
           'All findings require human administrator verification.',
+      noConcernsDetectedConversations:
+          (j['no_concerns_detected_conversations'] as num?)?.toInt() ?? 0,
+      conversationsRequiringReview:
+          (j['conversations_requiring_review'] as num?)?.toInt() ?? 0,
+      analysisVolumeSeries: vol,
+      recentConversationInsights: recents,
     );
   }
+}
+
+class AiChartDateSeriesMobile {
+  const AiChartDateSeriesMobile({
+    required this.date,
+    required this.analyzedCount,
+    required this.completedPipelinesCount,
+    required this.conversationsRequiringReview,
+    required this.completedReviews,
+    required this.priceDiscrepanciesCount,
+  });
+
+  final String date;
+  final int analyzedCount;
+  final int completedPipelinesCount;
+  final int conversationsRequiringReview;
+  final int completedReviews;
+  final int priceDiscrepanciesCount;
+
+  factory AiChartDateSeriesMobile.fromJson(Map<String, dynamic> j) =>
+      AiChartDateSeriesMobile(
+        date: j['date'] as String? ?? '',
+        analyzedCount: (j['analyzed_count'] as num?)?.toInt() ?? 0,
+        completedPipelinesCount:
+            (j['completed_pipelines_count'] as num?)?.toInt() ?? 0,
+        conversationsRequiringReview:
+            (j['conversations_requiring_review'] as num?)?.toInt() ?? 0,
+        completedReviews: (j['completed_reviews'] as num?)?.toInt() ?? 0,
+        priceDiscrepanciesCount:
+            (j['price_discrepancies_count'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class RecentConversationInsightMobile {
+  const RecentConversationInsightMobile({
+    required this.recordingId,
+    required this.title,
+    required this.sourceType,
+    required this.durationSeconds,
+    required this.shortSummary,
+    required this.businessStatus,
+    required this.pendingReviewsCount,
+    required this.hasPriceDiscrepancy,
+    required this.qualityWarningsCount,
+    this.businessCallId,
+    this.customerName,
+    this.employeeName,
+    this.projectName,
+    this.recordedAt,
+  });
+
+  final String recordingId;
+  final String? businessCallId;
+  final String title;
+  final String sourceType;
+  final String? customerName;
+  final String? employeeName;
+  final String? projectName;
+  final String? recordedAt;
+  final double durationSeconds;
+  final String shortSummary;
+  final String businessStatus;
+  final int pendingReviewsCount;
+  final bool hasPriceDiscrepancy;
+  final int qualityWarningsCount;
+
+  factory RecentConversationInsightMobile.fromJson(Map<String, dynamic> j) =>
+      RecentConversationInsightMobile(
+        recordingId: j['recording_id'] as String? ?? '',
+        businessCallId: j['business_call_id'] as String?,
+        title: j['title'] as String? ?? 'Conversation',
+        sourceType: j['source_type'] as String? ?? '',
+        customerName: j['customer_name'] as String?,
+        employeeName: j['employee_name'] as String?,
+        projectName: j['project_name'] as String?,
+        recordedAt: j['recorded_at'] as String?,
+        durationSeconds: (j['duration_seconds'] as num?)?.toDouble() ?? 0,
+        shortSummary: j['short_summary'] as String? ?? '',
+        businessStatus: j['business_status'] as String? ?? 'AWAITING_ANALYSIS',
+        pendingReviewsCount:
+            (j['pending_reviews_count'] as num?)?.toInt() ?? 0,
+        hasPriceDiscrepancy: j['has_price_discrepancy'] as bool? ?? false,
+        qualityWarningsCount:
+            (j['quality_warnings_count'] as num?)?.toInt() ?? 0,
+      );
+}
+
+class CustomerConversationInsightMobile {
+  const CustomerConversationInsightMobile({
+    required this.customerId,
+    required this.customerName,
+    required this.totalConversations,
+    required this.analyzedConversations,
+    required this.discussedProjects,
+    required this.preferredConfigurations,
+    required this.siteVisitInterestCount,
+    required this.bookingInterestCount,
+    required this.followUpCommitments,
+    required this.discussedRequirements,
+    this.lastConversationAt,
+    this.budgetRangeInr,
+    this.latestRecordingId,
+    this.latestBusinessCallId,
+    this.latestSummary,
+  });
+
+  final String customerId;
+  final String customerName;
+  final int totalConversations;
+  final int analyzedConversations;
+  final String? lastConversationAt;
+  final List<String> discussedProjects;
+  final List<String> preferredConfigurations;
+  final String? budgetRangeInr;
+  final int siteVisitInterestCount;
+  final int bookingInterestCount;
+  final List<String> followUpCommitments;
+  final List<String> discussedRequirements;
+  final String? latestRecordingId;
+  final String? latestBusinessCallId;
+  final String? latestSummary;
+
+  factory CustomerConversationInsightMobile.fromJson(Map<String, dynamic> j) =>
+      CustomerConversationInsightMobile(
+        customerId: j['customer_id'] as String? ?? '',
+        customerName: j['customer_name'] as String? ?? 'Customer',
+        totalConversations: (j['total_conversations'] as num?)?.toInt() ?? 0,
+        analyzedConversations:
+            (j['analyzed_conversations'] as num?)?.toInt() ?? 0,
+        lastConversationAt: j['last_conversation_at'] as String?,
+        discussedProjects: (j['discussed_projects'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toList(),
+        preferredConfigurations:
+            (j['preferred_configurations'] as List<dynamic>? ?? const [])
+                .map((e) => e.toString())
+                .toList(),
+        budgetRangeInr: j['budget_range_inr'] as String?,
+        siteVisitInterestCount:
+            (j['site_visit_interest_count'] as num?)?.toInt() ?? 0,
+        bookingInterestCount:
+            (j['booking_interest_count'] as num?)?.toInt() ?? 0,
+        followUpCommitments:
+            (j['follow_up_commitments'] as List<dynamic>? ?? const [])
+                .map((e) => e.toString())
+                .toList(),
+        discussedRequirements:
+            (j['discussed_requirements'] as List<dynamic>? ?? const [])
+                .map((e) => e.toString())
+                .toList(),
+        latestRecordingId: j['latest_recording_id'] as String?,
+        latestBusinessCallId: j['latest_business_call_id'] as String?,
+        latestSummary: j['latest_summary'] as String?,
+      );
+}
+
+class CustomerInsightsMobileResponse {
+  const CustomerInsightsMobileResponse({
+    required this.totalCustomersWithInsights,
+    required this.totalAnalyzedCustomerConversations,
+    required this.siteVisitInterestTotal,
+    required this.bookingInterestTotal,
+    required this.topDiscussedProjects,
+    required this.topConfigurations,
+    required this.topBudgetRanges,
+    required this.commonRequirements,
+    required this.customers,
+  });
+
+  final int totalCustomersWithInsights;
+  final int totalAnalyzedCustomerConversations;
+  final int siteVisitInterestTotal;
+  final int bookingInterestTotal;
+  final List<AiChartCountPoint> topDiscussedProjects;
+  final List<AiChartCountPoint> topConfigurations;
+  final List<AiChartCountPoint> topBudgetRanges;
+  final List<AiChartCountPoint> commonRequirements;
+  final List<CustomerConversationInsightMobile> customers;
+
+  factory CustomerInsightsMobileResponse.fromJson(Map<String, dynamic> j) =>
+      CustomerInsightsMobileResponse(
+        totalCustomersWithInsights:
+            (j['total_customers_with_insights'] as num?)?.toInt() ?? 0,
+        totalAnalyzedCustomerConversations:
+            (j['total_analyzed_customer_conversations'] as num?)?.toInt() ?? 0,
+        siteVisitInterestTotal:
+            (j['site_visit_interest_total'] as num?)?.toInt() ?? 0,
+        bookingInterestTotal:
+            (j['booking_interest_total'] as num?)?.toInt() ?? 0,
+        topDiscussedProjects:
+            (j['top_discussed_projects'] as List<dynamic>? ?? const [])
+                .map((e) =>
+                    AiChartCountPoint.fromJson(e as Map<String, dynamic>))
+                .toList(),
+        topConfigurations:
+            (j['top_configurations'] as List<dynamic>? ?? const [])
+                .map((e) =>
+                    AiChartCountPoint.fromJson(e as Map<String, dynamic>))
+                .toList(),
+        topBudgetRanges:
+            (j['top_budget_ranges'] as List<dynamic>? ?? const [])
+                .map((e) =>
+                    AiChartCountPoint.fromJson(e as Map<String, dynamic>))
+                .toList(),
+        commonRequirements:
+            (j['common_requirements'] as List<dynamic>? ?? const [])
+                .map((e) =>
+                    AiChartCountPoint.fromJson(e as Map<String, dynamic>))
+                .toList(),
+        customers: (j['customers'] as List<dynamic>? ?? const [])
+            .map((e) => CustomerConversationInsightMobile.fromJson(
+                e as Map<String, dynamic>))
+            .toList(),
+      );
 }
 
 class AiChartCountPoint {
@@ -549,6 +786,20 @@ class UnifiedFindingMobile {
     this.expectedAmountInr,
     this.unexplainedDifferenceInr,
     this.adminReviewNotes,
+    this.businessCallId,
+    this.projectId,
+    this.propertyUnitId,
+    this.surroundingContext,
+    this.alternativeInterpretation,
+    this.recommendedAction,
+    this.approvedBasePriceInr,
+    this.verifiedChargesInr,
+    this.verifiedTaxesInr,
+    this.authorizedDiscountInr,
+    this.variancePercentage,
+    this.pricingVersionUsed,
+    this.pricingEffectiveAt,
+    this.createdAt,
   });
 
   final String findingUid;
@@ -570,6 +821,20 @@ class UnifiedFindingMobile {
   final String? expectedAmountInr;
   final String? unexplainedDifferenceInr;
   final String? adminReviewNotes;
+  final String? businessCallId;
+  final String? projectId;
+  final String? propertyUnitId;
+  final String? surroundingContext;
+  final String? alternativeInterpretation;
+  final String? recommendedAction;
+  final String? approvedBasePriceInr;
+  final String? verifiedChargesInr;
+  final String? verifiedTaxesInr;
+  final String? authorizedDiscountInr;
+  final String? variancePercentage;
+  final String? pricingVersionUsed;
+  final String? pricingEffectiveAt;
+  final String? createdAt;
 
   factory UnifiedFindingMobile.fromJson(Map<String, dynamic> j) =>
       UnifiedFindingMobile(
@@ -593,6 +858,20 @@ class UnifiedFindingMobile {
         expectedAmountInr: j['expected_amount_inr'] as String?,
         unexplainedDifferenceInr: j['unexplained_difference_inr'] as String?,
         adminReviewNotes: j['admin_review_notes'] as String?,
+        businessCallId: j['business_call_id'] as String?,
+        projectId: j['project_id'] as String?,
+        propertyUnitId: j['property_unit_id'] as String?,
+        surroundingContext: j['surrounding_context'] as String?,
+        alternativeInterpretation: j['alternative_interpretation'] as String?,
+        recommendedAction: j['recommended_action'] as String?,
+        approvedBasePriceInr: j['approved_base_price_inr'] as String?,
+        verifiedChargesInr: j['verified_charges_inr'] as String?,
+        verifiedTaxesInr: j['verified_taxes_inr'] as String?,
+        authorizedDiscountInr: j['authorized_discount_inr'] as String?,
+        variancePercentage: j['variance_percentage'] as String?,
+        pricingVersionUsed: j['pricing_version_used'] as String?,
+        pricingEffectiveAt: j['pricing_effective_at'] as String?,
+        createdAt: j['created_at'] as String?,
       );
 }
 

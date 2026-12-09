@@ -8,6 +8,7 @@ import '../../../core/services/native_call_recorder_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/app_widgets.dart';
+import '../../admin/presentation/admin_ai_recording_detail_screen.dart';
 import 'admin_audio_player_card.dart';
 
 class AdminCallsDashboardScreen extends StatefulWidget {
@@ -584,6 +585,24 @@ class _AdminCallDetailSheetState extends State<_AdminCallDetailSheet> {
                 },
                 audioEngineFactory: widget.audioEngineFactory,
               ),
+            if (call.aiRecordingId != null) ...[
+              const SizedBox(height: 10),
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AdminAiRecordingDetailScreen(
+                        api: widget.api,
+                        recordingId: call.aiRecordingId!,
+                        audioEngineFactory: widget.audioEngineFactory,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                label: const Text('Open Conversation Intelligence'),
+              ),
+            ],
             const SizedBox(height: 14),
             Text(
               'Status Events (${call.events.length})',
@@ -976,50 +995,53 @@ class _AdminCallingSettingsScreenState
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        AppBadge(
-                          label: cfg.exotelCredentialsConfigured
-                              ? 'Creds Ready'
-                              : 'No Env Creds',
-                          tone: cfg.exotelCredentialsConfigured
-                              ? BadgeTone.success
-                              : BadgeTone.warning,
-                        ),
-                        AppBadge(
-                          label: cfg.kycVerified ? 'KYC Verified' : 'KYC Pending',
-                          tone: cfg.kycVerified
-                              ? BadgeTone.success
-                              : BadgeTone.warning,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
+                    if (_providerName == 'EXOTEL') ...[
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          AppBadge(
+                            label: cfg.exotelCredentialsConfigured
+                                ? 'Cloud Creds Ready'
+                                : 'Cloud Creds Pending',
+                            tone: cfg.exotelCredentialsConfigured
+                                ? BadgeTone.success
+                                : BadgeTone.warning,
+                          ),
+                          AppBadge(
+                            label:
+                                cfg.kycVerified ? 'KYC Verified' : 'KYC Pending',
+                            tone: cfg.kycVerified
+                                ? BadgeTone.success
+                                : BadgeTone.warning,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     DropdownButtonFormField<String>(
                       initialValue: _providerName,
                       isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Provider Mode'),
+                      decoration: const InputDecoration(labelText: 'Calling Mode'),
                       items: const [
                         DropdownMenuItem(
                           value: 'MOCK',
                           child: Text(
-                            'MOCK (Development Simulator)',
+                            'Simulation Mode (Testing Only)',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         DropdownMenuItem(
                           value: 'AUTHORIZED_DEVICE_SIM',
                           child: Text(
-                            'Authorized Device SIM (Shizuku)',
+                            'Authorized Device SIM Calling',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         DropdownMenuItem(
                           value: 'EXOTEL',
                           child: Text(
-                            'EXOTEL (Live PSTN)',
+                            'Cloud Telephony (Hold)',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -1038,13 +1060,6 @@ class _AdminCallingSettingsScreenState
                       },
                     ),
                     const SizedBox(height: 10),
-                    TextField(
-                      controller: _callerIdCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'ExoPhone Caller ID (Optional)',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
                       initialValue: _noticeMode,
                       isExpanded: true,
@@ -1054,7 +1069,7 @@ class _AdminCallingSettingsScreenState
                         DropdownMenuItem(
                           value: 'IN_APP_ONLY',
                           child: Text(
-                            'In-App Only (MOCK / In-App)',
+                            'In-App Disclosure',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -1068,14 +1083,14 @@ class _AdminCallingSettingsScreenState
                         DropdownMenuItem(
                           value: 'EXOTEL_FLOW_GREETING',
                           child: Text(
-                            'Exotel Flow Greeting',
+                            'Cloud Telephony Flow Greeting',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         DropdownMenuItem(
                           value: 'EXOTEL_WAIT_URL',
                           child: Text(
-                            'Exotel WaitUrl Prompt',
+                            'Cloud Telephony Wait Prompt',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -1084,13 +1099,22 @@ class _AdminCallingSettingsScreenState
                         if (v != null) setState(() => _noticeMode = v);
                       },
                     ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _flowIdCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'App Bazaar Flow ID (for Exotel Greeting)',
+                    if (_providerName == 'EXOTEL') ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _callerIdCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Caller ID Number (Optional)',
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _flowIdCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Cloud Telephony Flow ID',
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     TextField(
                       controller: _retentionCtrl,
@@ -1123,13 +1147,14 @@ class _AdminCallingSettingsScreenState
                             value: true,
                             onChanged: null,
                           ),
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Confirm Exotel KYC Approved'),
-                            value: _kycVerified,
-                            onChanged: (v) =>
-                                setState(() => _kycVerified = v ?? false),
-                          ),
+                          if (_providerName == 'EXOTEL')
+                            CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Confirm KYC Approved'),
+                              value: _kycVerified,
+                              onChanged: (v) =>
+                                  setState(() => _kycVerified = v ?? false),
+                            ),
                         ],
                       ),
                     ),

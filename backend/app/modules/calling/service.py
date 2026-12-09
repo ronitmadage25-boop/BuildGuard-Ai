@@ -11,7 +11,7 @@ import httpx
 from fastapi import HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.config import Settings
 from app.core.rate_limit import call_rate_limiter
@@ -153,6 +153,67 @@ def _match_office_network(
     return None
 
 
+def _resolve_ai_links_for_calls(
+    db: Session,
+    *,
+    company_id: uuid.UUID,
+    calls: list[BusinessCall],
+) -> dict[uuid.UUID, tuple[uuid.UUID, str]]:
+    """Map business_call_id -> (audio_recording_id, business_status) strictly for admin callers."""
+    if not calls:
+        return {}
+    call_ids = [c.id for c in calls]
+    rows = db.scalars(
+        select(AudioRecording)
+        .options(
+            selectinload(AudioRecording.analysis_results),
+            selectinload(AudioRecording.price_verification_results),
+            selectinload(AudioRecording.pipeline_runs),
+        )
+        .where(
+            AudioRecording.company_id == company_id,
+            AudioRecording.business_call_id.in_(call_ids),
+            AudioRecording.status == "AVAILABLE",
+        )
+    ).unique().all()
+    out: dict[uuid.UUID, tuple[uuid.UUID, str]] = {}
+    for rec in rows:
+        if rec.business_call_id is None:
+            continue
+        latest_run = rec.pipeline_runs[0] if rec.pipeline_runs else None
+        latest_an = rec.analysis_results[0] if rec.analysis_results else None
+        latest_pv = rec.price_verification_results[0] if rec.price_verification_results else None
+        if latest_run and latest_run.overall_status in ("QUEUED", "PROCESSING"):
+            st = "ANALYZING"
+        elif latest_run and latest_run.overall_status == "FAILED":
+            st = "ANALYSIS_FAILED"
+        elif latest_run and latest_run.overall_status == "NEEDS_ADMIN_INPUT":
+            st = "INFORMATION_REQUIRED"
+        elif latest_an is not None:
+            if latest_an.overall_priority == "HIGH":
+                st = "HIGH_PRIORITY_CONCERN"
+            elif latest_an.findings or (
+                latest_pv is not None
+                and any(
+                    pf.outcome in (
+                        "POTENTIAL_OVERQUOTE",
+                        "POTENTIAL_UNAUTHORIZED_DISCOUNT",
+                        "UNVERIFIED_ADDITIONAL_CHARGE",
+                    )
+                    for pf in latest_pv.findings
+                )
+            ):
+                st = "REQUIRES_REVIEW"
+            elif latest_an.analysis_status == "COMPLETED" and not latest_an.quality_warnings_json:
+                st = "NO_CONCERNS_DETECTED"
+            else:
+                st = "REQUIRES_REVIEW"
+        else:
+            st = "AWAITING_ANALYSIS"
+        out[rec.business_call_id] = (rec.id, st)
+    return out
+
+
 def _to_call_response(
     call: BusinessCall,
     *,
@@ -160,6 +221,8 @@ def _to_call_response(
     customer_name: str | None = None,
     deduplicated: bool = False,
     include_events: bool = True,
+    ai_recording_id: uuid.UUID | None = None,
+    ai_business_status: str | None = None,
 ) -> BusinessCallResponse:
     events_payload = (
         [CallStatusEventResponse.model_validate(ev) for ev in call.events]
@@ -208,6 +271,8 @@ def _to_call_response(
         created_at=call.created_at,
         events=events_payload,
         recording=recording_payload,
+        ai_recording_id=ai_recording_id,
+        ai_business_status=ai_business_status,
     )
 
 
@@ -1531,10 +1596,20 @@ def get_call_detail_response(
     emp_map, cust_map = repository.resolve_name_maps(
         db, company_id=current_user.company_id, calls=[call]
     )
+    ai_links = (
+        _resolve_ai_links_for_calls(
+            db, company_id=current_user.company_id, calls=[call]
+        )
+        if current_user.role.name == "ADMIN"
+        else {}
+    )
+    ai_id, ai_st = ai_links.get(call.id, (None, None))
     return _to_call_response(
         call,
         employee_name=emp_map.get(call.employee_id),
         customer_name=cust_map.get(call.customer_id),
+        ai_recording_id=ai_id,
+        ai_business_status=ai_st,
     )
 
 
@@ -1570,12 +1645,15 @@ def list_calls_paginated(
     emp_map, cust_map = repository.resolve_name_maps(
         db, company_id=company_id, calls=rows
     )
+    ai_links = _resolve_ai_links_for_calls(db, company_id=company_id, calls=rows)
     items = [
         _to_call_response(
             row,
             employee_name=emp_map.get(row.employee_id),
             customer_name=cust_map.get(row.customer_id),
             include_events=False,
+            ai_recording_id=ai_links.get(row.id, (None, None))[0],
+            ai_business_status=ai_links.get(row.id, (None, None))[1],
         )
         for row in rows
     ]

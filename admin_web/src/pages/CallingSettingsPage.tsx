@@ -351,7 +351,7 @@ export function CallingSettingsPage() {
             Business Calling Settings &amp; Office Networks
           </h1>
           <p className="text-sm text-[#64748B]">
-            Configure server-verified office CIDRs, Exotel readiness gates, recording consent notices, and employee cellular numbers.
+            Configure server-verified office Wi-Fi networks, authorized SIM recording consent policies, and employee calling numbers.
           </p>
         </div>
         <div className="flex gap-2">
@@ -432,7 +432,7 @@ export function CallingSettingsPage() {
           </div>
 
           <AlertBanner tone="info" title="Important PSTN & Network Boundary">
-            Office IP/CIDR verification is enforced at <strong>call initiation</strong>. Once Exotel bridges both legs over the cellular PSTN network, an already established conversation may continue if office Wi-Fi later disconnects. All ordinary CRM modules (leads, inventory, bookings, construction) work over mobile data.
+            Office IP/CIDR verification is enforced when initiating a business call. An established cellular conversation continues uninterrupted if office Wi-Fi later disconnects, while CRM workflows continue working normally over mobile data.
           </AlertBanner>
         </Card>
       )}
@@ -564,47 +564,68 @@ export function CallingSettingsPage() {
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-[#2563EB]" />
               <h2 className="text-base font-semibold text-[#0F172A]">
-                Exotel Readiness &amp; Credentials
+                {config.provider_name === 'AUTHORIZED_DEVICE_SIM'
+                  ? 'Authorized Device Calling Readiness'
+                  : config.provider_name === 'MOCK'
+                    ? 'Development Simulator Posture'
+                    : 'Optional Cloud Telephony Readiness'}
               </h2>
             </div>
-            <p className="text-xs text-[#64748B]">
-              API keys and tokens live strictly in server environment variables and are never sent to browser or mobile clients.
-            </p>
-            <div className="space-y-2">
-              <ReadinessRow
-                label="Backend Exotel Env Credentials"
-                ok={config.exotel_credentials_configured}
-              />
-              <ReadinessRow
-                label="Verified ExoPhone Caller ID"
-                ok={config.exotel_caller_id_configured}
-              />
-              <ReadinessRow
-                label="Webhook Token / HMAC / CIDR Auth"
-                ok={config.webhook_security_configured}
-              />
-              <ReadinessRow
-                label="Public HTTPS Webhook URL"
-                ok={Boolean(config.public_webhook_url_configured)}
-              />
-              <ReadinessRow
-                label="Indian Entity KYC Verified"
-                ok={config.kyc_verified}
-              />
-              <ReadinessRow
-                label="Provider Pre-Bridge Disclosure Flow"
-                ok={config.provider_disclosure_configured}
-              />
-            </div>
-
-            {config.blocking_reasons.length > 0 && (
-              <AlertBanner tone="warning" title="Production Exotel Gated">
-                <ul className="list-disc pl-4 space-y-1">
-                  {config.blocking_reasons.map((r, i) => (
-                    <li key={i}>{r}</li>
-                  ))}
-                </ul>
-              </AlertBanner>
+            {config.provider_name === 'AUTHORIZED_DEVICE_SIM' ? (
+              <div className="space-y-2.5 text-xs text-[#475569]">
+                <AlertBanner tone="success" title="Authorized Device-Based SIM Calling Active">
+                  Salespersons place normal SIM calls directly from provisioned Android phones while connected to an authorized office Wi-Fi network, with pre-call recording disclosure and automatic server upload.
+                </AlertBanner>
+                <ReadinessRow
+                  label="Office Wi-Fi Authorization"
+                  ok={Boolean(networksInfo?.items.some((n) => n.is_active))}
+                />
+                <ReadinessRow
+                  label="Mandatory Recording & Consent Disclosure"
+                  ok={config.recording_enabled}
+                />
+                <p className="text-[11px] text-[#64748B]">
+                  Device Shizuku provisioning and runtime permissions are verified inside Admin Device Diagnostics on each provisioned phone.
+                </p>
+              </div>
+            ) : config.provider_name === 'MOCK' ? (
+              <div className="space-y-2.5 text-xs text-[#475569]">
+                <AlertBanner tone="warning" title="Simulator Mode Active">
+                  Calls run in safe simulator mode for development and verification without placing real cellular calls.
+                </AlertBanner>
+                <ReadinessRow
+                  label="Office Network Policy Ready"
+                  ok={Boolean(networksInfo?.items.some((n) => n.is_active))}
+                />
+                <ReadinessRow
+                  label="In-App Disclosure Configured"
+                  ok={config.recording_notice_text.trim().length > 0}
+                />
+              </div>
+            ) : (
+              <>
+                <p className="text-xs text-[#64748B]">
+                  API keys and tokens live strictly in server environment variables and are never sent to browser or mobile clients.
+                </p>
+                <div className="space-y-2">
+                  <ReadinessRow
+                    label="Server Telephony Credentials"
+                    ok={config.exotel_credentials_configured}
+                  />
+                  <ReadinessRow
+                    label="Verified Caller ID"
+                    ok={config.exotel_caller_id_configured}
+                  />
+                  <ReadinessRow
+                    label="Webhook Security Auth"
+                    ok={config.webhook_security_configured}
+                  />
+                  <ReadinessRow
+                    label="Indian Entity KYC Verified"
+                    ok={config.kyc_verified}
+                  />
+                </div>
+              </>
             )}
 
             <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs text-[#64748B] space-y-1.5">
@@ -636,15 +657,15 @@ export function CallingSettingsPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <Select
                   id="cfg-provider"
-                  label="Telephony Provider Mode"
+                  label="Calling Mode"
                   value={providerName}
                   onChange={(e) => setProviderName(e.target.value as ProviderMode)}
                 >
-                  <option value="MOCK">MOCK (Development Simulator Only)</option>
+                  <option value="MOCK">Simulator (Development Only)</option>
                   <option value="AUTHORIZED_DEVICE_SIM">
-                    AUTHORIZED_DEVICE_SIM (Authorized Device SIM + Shizuku)
+                    Authorized Device-Based SIM Calling
                   </option>
-                  <option value="EXOTEL">EXOTEL (Live PSTN Click-to-Call)</option>
+                  <option value="EXOTEL">Cloud Bridge Telephony (Optional)</option>
                 </Select>
 
                 <Select
@@ -779,7 +800,7 @@ export function CallingSettingsPage() {
                 Employee Cellular Number Validation
               </h2>
               <p className="text-xs text-[#64748B]">
-                Exotel Click-to-Call rings the employee&apos;s registered E.164 phone first before bridging the customer.
+                Active mobile numbers registered for authorized salespersons placing business calls.
               </p>
             </div>
             <Badge tone={invalidPhones === 0 ? 'success' : 'warning'}>

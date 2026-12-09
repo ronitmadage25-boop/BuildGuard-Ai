@@ -320,7 +320,7 @@ export function SecureAudioPlayer({
         </div>
       )}
 
-      {/* Recording & Phase 6 Readiness Metadata */}
+      {/* Recording & Analysis Metadata */}
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3">
         <div>
           <dt className="text-[#64748B]">Format / Size</dt>
@@ -329,7 +329,7 @@ export function SecureAudioPlayer({
           </dd>
         </div>
         <div>
-          <dt className="text-[#64748B]">Storage Backend</dt>
+          <dt className="text-[#64748B]">Storage</dt>
           <dd className="font-medium text-[#0F172A]">
             {recording.storage_backend.toUpperCase()} (Private)
           </dd>
@@ -347,11 +347,13 @@ export function SecureAudioPlayer({
           </dd>
         </div>
         <div className="col-span-2 sm:col-span-3 flex flex-wrap items-center gap-2 pt-1">
-          <span className="text-[#64748B]">Phase 6 Pipeline:</span>
+          <span className="text-[#64748B]">Analysis Status:</span>
           <Badge tone="neutral">
-            Transcription: {recording.transcription_status}
+            Transcript: {recording.transcription_status.replace(/_/g, ' ')}
           </Badge>
-          <Badge tone="neutral">AI Analysis: {recording.ai_analysis_status}</Badge>
+          <Badge tone="neutral">
+            Review: {recording.ai_analysis_status.replace(/_/g, ' ')}
+          </Badge>
         </div>
       </dl>
 

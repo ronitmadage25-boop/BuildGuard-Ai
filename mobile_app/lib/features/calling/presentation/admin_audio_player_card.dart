@@ -464,7 +464,7 @@ class _AdminRecordingPlayerCardState extends State<AdminRecordingPlayerCard> {
             style: const TextStyle(fontSize: 11.5, color: AppColors.secondaryText),
           ),
           Text(
-            'Phase 6 Prep: Transcription=${rec.transcriptionStatus} · AI=${rec.aiAnalysisStatus}',
+            'Conversation Analysis: ${rec.aiAnalysisStatus == 'AVAILABLE' || rec.aiAnalysisStatus == 'COMPLETED' ? 'Ready' : rec.aiAnalysisStatus.replaceAll('PENDING_PHASE_6', 'Awaiting Analysis').replaceAll('_', ' ')}',
             style: const TextStyle(fontSize: 11.5, color: AppColors.secondaryText),
           ),
         ],

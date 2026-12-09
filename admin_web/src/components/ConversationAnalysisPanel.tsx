@@ -167,11 +167,11 @@ export function ConversationAnalysisPanel({
         </div>
         <h4 className="mt-3 text-sm font-semibold text-[#0F172A]">
           {workspace.status === 'QUEUED'
-            ? 'Queued for Local Qwen3 Analysis...'
-            : `Analyzing Conversation with ${job?.model_name || 'Qwen3'}...`}
+            ? 'Queued for Conversation Analysis...'
+            : 'Analyzing Business Conversation...'}
         </h4>
         <p className="mt-1 max-w-md text-xs text-[#64748B]">
-          Evaluating Hindi, Marathi, Hinglish, and English context locally via Ollama (`127.0.0.1`). Ensure `python -m app.workers.analysis_worker` is running.
+          Reviewing conversation context across Hindi, Marathi, Hinglish, and English for potential policy or pricing concerns.
         </p>
       </div>
     )
@@ -180,8 +180,8 @@ export function ConversationAnalysisPanel({
   if (!result) {
     return (
       <div className="space-y-4">
-        <AlertBanner tone="info" title="Human Compliance Assistant — Phase 6.3">
-          Contextual analysis scans completed transcripts with local `qwen3:4b` and multilingual rules to surface evidence-backed compliance questions. Verified DB price comparisons launch in Phase 6.4.
+        <AlertBanner tone="info" title="Compliance & Conversation Assistant">
+          Automatically reviews transcripts for potential policy concerns and prepares key conversation insights for administrator review.
         </AlertBanner>
         {workspace.status === 'FAILED' && job?.error_message && (
           <AlertBanner tone="error" title="Previous Analysis Run Failed">
@@ -439,7 +439,7 @@ export function ConversationAnalysisPanel({
               No Policy-Violation Evidence Flagged
             </p>
             <p className="mt-1 text-xs text-[#475569]">
-              Neither hybrid rules nor local Qwen3 detected evidence of unauthorized personal payments, concealment, off-book deals, or unapproved pricing in the intelligible transcript.
+              No evidence of unauthorized personal payments, concealment, off-book deals, or unapproved commitments was found in the intelligible conversation.
             </p>
           </div>
         ) : filteredFindings.length === 0 ? (
@@ -482,10 +482,10 @@ export function ConversationAnalysisPanel({
                       <Badge tone={revMeta.tone}>{revMeta.label}</Badge>
                       <Badge tone="neutral">
                         {f.detection_source === 'HYBRID'
-                          ? 'Rule + Qwen3'
+                          ? 'Rule + Context'
                           : f.detection_source === 'RULE_VERIFIED'
-                            ? 'Rule Match'
-                            : 'Qwen3 Context'}
+                            ? 'Policy Rule'
+                            : 'Context Review'}
                       </Badge>
                     </div>
 
