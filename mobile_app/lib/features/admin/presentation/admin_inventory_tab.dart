@@ -170,11 +170,15 @@ class _AdminInventoryTabState extends State<AdminInventoryTab> {
             if (_projects.isNotEmpty)
               DropdownButtonFormField<String>(
                 initialValue: _selectedProjectId ?? '',
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Filter by Project'),
                 items: [
                   const DropdownMenuItem(value: '', child: Text('All Projects')),
                   ..._projects.map(
-                    (p) => DropdownMenuItem(value: p.id, child: Text(p.name)),
+                    (p) => DropdownMenuItem(
+                      value: p.id,
+                      child: Text(p.name, overflow: TextOverflow.ellipsis),
+                    ),
                   ),
                 ],
                 onChanged: (val) {
@@ -826,9 +830,15 @@ class _CreateUnitSheetState extends State<_CreateUnitSheet> {
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: _projectId,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Project'),
                 items: widget.projects
-                    .map((p) => DropdownMenuItem(value: p.id, child: Text(p.name)))
+                    .map(
+                      (p) => DropdownMenuItem(
+                        value: p.id,
+                        child: Text(p.name, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
                     .toList(),
                 onChanged: (v) {
                   if (v != null) {
@@ -840,9 +850,15 @@ class _CreateUnitSheetState extends State<_CreateUnitSheet> {
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: _wingId,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Wing / Tower'),
                 items: _wings
-                    .map((w) => DropdownMenuItem(value: w.id, child: Text(w.name)))
+                    .map(
+                      (w) => DropdownMenuItem(
+                        value: w.id,
+                        child: Text(w.name, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
                     .toList(),
                 onChanged: (v) {
                   if (v != null) {
@@ -854,9 +870,15 @@ class _CreateUnitSheetState extends State<_CreateUnitSheet> {
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: _floorId,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Floor'),
                 items: _floors
-                    .map((f) => DropdownMenuItem(value: f.id, child: Text(f.label)))
+                    .map(
+                      (f) => DropdownMenuItem(
+                        value: f.id,
+                        child: Text(f.label, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
                     .toList(),
                 onChanged: (v) => setState(() => _floorId = v),
               ),
@@ -870,6 +892,7 @@ class _CreateUnitSheetState extends State<_CreateUnitSheet> {
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: _propertyType,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Type'),
                 items: const ['1 BHK', '2 BHK', '3 BHK', 'PENTHOUSE', 'SHOP']
                     .map((t) => DropdownMenuItem(value: t, child: Text(t)))

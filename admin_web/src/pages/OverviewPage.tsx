@@ -577,7 +577,7 @@ export function OverviewPage() {
                   <Badge tone="success">Active</Badge>
                 </div>
                 <p className="mt-0.5 text-xs text-[#64748B]">
-                  Monitor team business calls, office CIDR rules, and admin recording playback.
+                  Monitor team business calls, office network rules, and administrator recording playback.
                 </p>
               </div>
             </div>

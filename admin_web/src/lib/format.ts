@@ -415,20 +415,20 @@ export const PIPELINE_STATUS_META: Record<
   PipelineOverallStatus,
   { label: string; tone: BadgeTone }
 > = {
-  NOT_STARTED: { label: 'Not Started', tone: 'neutral' },
-  QUEUED: { label: 'Queued', tone: 'warning' },
-  PROCESSING: { label: 'Processing', tone: 'primary' },
-  COMPLETED: { label: 'Completed', tone: 'success' },
-  COMPLETED_WITH_WARNINGS: { label: 'Completed w/ Warnings', tone: 'warning' },
-  NEEDS_ADMIN_INPUT: { label: 'Needs Admin Input', tone: 'warning' },
-  FAILED: { label: 'Failed', tone: 'error' },
+  NOT_STARTED: { label: 'Awaiting Analysis', tone: 'neutral' },
+  QUEUED: { label: 'Queued for Analysis', tone: 'warning' },
+  PROCESSING: { label: 'Analyzing Conversation', tone: 'primary' },
+  COMPLETED: { label: 'Analysis Complete', tone: 'success' },
+  COMPLETED_WITH_WARNINGS: { label: 'Completed with Warnings', tone: 'warning' },
+  NEEDS_ADMIN_INPUT: { label: 'Requires Your Attention', tone: 'warning' },
+  FAILED: { label: 'Analysis Failed', tone: 'error' },
   CANCELLED: { label: 'Cancelled', tone: 'neutral' },
 }
 
 export const PIPELINE_STAGE_LABELS: Record<PipelineStageName, string> = {
   AUDIO_VALIDATION: '1. Audio Verification',
   TRANSCRIPTION: '2. Speech Transcription',
-  SPEAKER_DIARIZATION: '3. Speaker Separation',
+  SPEAKER_DIARIZATION: '3. Speaker Analysis',
   TRANSCRIPT_QUALITY: '4. Audio & Text Quality Check',
   CONVERSATION_ANALYSIS: '5. Conversation Risk Review',
   PROPERTY_MATCHING: '6. Property Matching',
@@ -536,4 +536,26 @@ export const MONETARY_CLASSIFICATION_LABELS: Record<string, string> = {
   HISTORICAL_PRICE: 'Historical Price',
   OTHER_PROPERTY_PRICE: 'Other Property Price',
   QUOTED_THIRD_PARTY_STATEMENT: 'Third-Party Statement',
+}
+
+export function formatUserFriendlyError(
+  err: unknown,
+  fallback = 'Something went wrong. Please try again.',
+): string {
+  if (err instanceof Error) {
+    const msg = err.message.trim()
+    const lower = msg.toLowerCase()
+    if (!msg) return fallback
+    if (lower.includes('failed to fetch') || lower.includes('networkerror')) {
+      return 'Unable to reach the server. Check your connection and try again.'
+    }
+    if (lower.includes('500') || lower.includes('internal server error')) {
+      return 'Something went wrong. Please try again.'
+    }
+    if (lower.includes('cross-tenant') || lower.includes('forbidden')) {
+      return 'You do not have permission to access this information.'
+    }
+    return msg
+  }
+  return fallback
 }

@@ -494,6 +494,7 @@ class _SalesCustomerFormSheetState extends State<_SalesCustomerFormSheet> {
                 if (!_isEditing && _projects.isNotEmpty) ...[
                   DropdownButtonFormField<String>(
                     initialValue: _projectId,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Interested Project (Optional)',
                     ),
@@ -501,7 +502,7 @@ class _SalesCustomerFormSheetState extends State<_SalesCustomerFormSheet> {
                         .map(
                           (p) => DropdownMenuItem(
                             value: p.id,
-                            child: Text(p.name),
+                            child: Text(p.name, overflow: TextOverflow.ellipsis),
                           ),
                         )
                         .toList(),
@@ -514,17 +515,18 @@ class _SalesCustomerFormSheetState extends State<_SalesCustomerFormSheet> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         initialValue: _purchasePurpose,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Purchase Purpose',
                         ),
                         items: const [
                           DropdownMenuItem(
                             value: 'SELF_USE',
-                            child: Text('Self-Use'),
+                            child: Text('Self-Use', overflow: TextOverflow.ellipsis),
                           ),
                           DropdownMenuItem(
                             value: 'INVESTMENT',
-                            child: Text('Investment'),
+                            child: Text('Investment', overflow: TextOverflow.ellipsis),
                           ),
                         ],
                         onChanged: (v) => setState(() => _purchasePurpose = v),
@@ -536,12 +538,16 @@ class _SalesCustomerFormSheetState extends State<_SalesCustomerFormSheet> {
                         initialValue: _purchaseTimelineOptions.contains(_timeline)
                             ? _timeline
                             : null,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Purchase Timeline',
                         ),
                         items: _purchaseTimelineOptions
                             .map(
-                              (t) => DropdownMenuItem(value: t, child: Text(t)),
+                              (t) => DropdownMenuItem(
+                                value: t,
+                                child: Text(t, overflow: TextOverflow.ellipsis),
+                              ),
                             )
                             .toList(),
                         onChanged: (v) => setState(() => _timeline = v),

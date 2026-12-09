@@ -16,6 +16,12 @@ class AppTheme {
       fontFamily: interFontFamily,
       fontFamilyFallback: const ['Inter', 'Roboto', 'sans-serif'],
       scaffoldBackgroundColor: AppColors.background,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+          TargetPlatform.iOS: FadeForwardsPageTransitionsBuilder(),
+        },
+      ),
       colorScheme: const ColorScheme.light(
         primary: AppColors.primaryBlue,
         onPrimary: AppColors.white,

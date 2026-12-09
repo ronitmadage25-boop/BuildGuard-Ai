@@ -268,8 +268,8 @@ export function ProjectsPage() {
       ) : projects.length === 0 ? (
         <EmptyState
           icon={<FolderKanban className="h-5 w-5" />}
-          title="No projects match your criteria"
-          description="Create a new residential or commercial project, or adjust your status/search filters."
+          title="No projects yet"
+          description="Create your first project to start managing your properties, availability, and team assignments."
           action={
             <Button
               size="sm"

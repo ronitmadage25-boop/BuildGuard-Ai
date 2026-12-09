@@ -379,10 +379,10 @@ export function CallingSettingsPage() {
               <Network className="h-5 w-5 text-[#2563EB]" />
               <div>
                 <h2 className="text-base font-semibold text-[#0F172A]">
-                  Server IP Diagnostics
+                  Office Network Connection Status
                 </h2>
                 <p className="text-xs text-[#64748B]">
-                  Live peer IP resolved strictly by FastAPI (untrusted client headers are rejected).
+                  Current connection address verified directly by the server.
                 </p>
               </div>
             </div>
@@ -416,11 +416,11 @@ export function CallingSettingsPage() {
               </p>
             </div>
             <div>
-              <span className="text-[#64748B]">Header Anti-Spoofing</span>
+              <span className="text-[#64748B]">Security Verification</span>
               <p className="mt-0.5 font-medium text-[#0F172A]">
                 {networksInfo.forwarded_header_ignored
-                  ? 'Untrusted Forwarding Headers Ignored'
-                  : 'Direct / Trusted Proxy Check Clean'}
+                  ? 'Direct Server Verification Active'
+                  : 'Trusted Network Check Active'}
               </p>
             </div>
             <div>
@@ -431,8 +431,8 @@ export function CallingSettingsPage() {
             </div>
           </div>
 
-          <AlertBanner tone="info" title="Important PSTN & Network Boundary">
-            Office IP/CIDR verification is enforced when initiating a business call. An established cellular conversation continues uninterrupted if office Wi-Fi later disconnects, while CRM workflows continue working normally over mobile data.
+          <AlertBanner tone="info" title="Office Network Calling Boundary">
+            Office Wi-Fi or IP verification is enforced when starting a business call. An ongoing cellular call continues uninterrupted if office Wi-Fi later disconnects, while CRM workflows work normally on mobile data.
           </AlertBanner>
         </Card>
       )}
@@ -454,9 +454,9 @@ export function CallingSettingsPage() {
             />
             <Input
               id="net-cidr"
-              label="Public IP or CIDR"
+              label="Office Public IP or Network Range"
               placeholder="203.0.113.10 or 203.0.113.0/24"
-              hint="Single IPs normalize cleanly to /32. 0.0.0.0/0 wildcards are blocked."
+              hint="Single IPs match your office gateway directly; broad open wildcards are blocked."
               value={netCidr}
               onChange={(e) => setNetCidr(e.target.value)}
               required
@@ -565,16 +565,16 @@ export function CallingSettingsPage() {
               <ShieldCheck className="h-5 w-5 text-[#2563EB]" />
               <h2 className="text-base font-semibold text-[#0F172A]">
                 {config.provider_name === 'AUTHORIZED_DEVICE_SIM'
-                  ? 'Authorized Device Calling Readiness'
+                  ? 'Business SIM Calling Readiness'
                   : config.provider_name === 'MOCK'
-                    ? 'Development Simulator Posture'
-                    : 'Optional Cloud Telephony Readiness'}
+                    ? 'Test Simulation Mode'
+                    : 'Cloud Telephony Readiness'}
               </h2>
             </div>
             {config.provider_name === 'AUTHORIZED_DEVICE_SIM' ? (
               <div className="space-y-2.5 text-xs text-[#475569]">
-                <AlertBanner tone="success" title="Authorized Device-Based SIM Calling Active">
-                  Salespersons place normal SIM calls directly from provisioned Android phones while connected to an authorized office Wi-Fi network, with pre-call recording disclosure and automatic server upload.
+                <AlertBanner tone="success" title="Business SIM Calling Active">
+                  Salespersons place normal cellular calls directly from provisioned Android phones while on an authorized office Wi-Fi network, with pre-call recording disclosure and automatic submission.
                 </AlertBanner>
                 <ReadinessRow
                   label="Office Wi-Fi Authorization"
@@ -585,13 +585,13 @@ export function CallingSettingsPage() {
                   ok={config.recording_enabled}
                 />
                 <p className="text-[11px] text-[#64748B]">
-                  Device Shizuku provisioning and runtime permissions are verified inside Admin Device Diagnostics on each provisioned phone.
+                  Employee device setup and permissions can be inspected on each provisioned Android phone under Admin Calling Settings.
                 </p>
               </div>
             ) : config.provider_name === 'MOCK' ? (
               <div className="space-y-2.5 text-xs text-[#475569]">
-                <AlertBanner tone="warning" title="Simulator Mode Active">
-                  Calls run in safe simulator mode for development and verification without placing real cellular calls.
+                <AlertBanner tone="warning" title="Test Simulation Mode Active">
+                  Calls run in safe simulation mode for verification without placing real cellular calls.
                 </AlertBanner>
                 <ReadinessRow
                   label="Office Network Policy Ready"
@@ -657,42 +657,16 @@ export function CallingSettingsPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <Select
                   id="cfg-provider"
-                  label="Calling Mode"
+                  label="Calling Method"
                   value={providerName}
                   onChange={(e) => setProviderName(e.target.value as ProviderMode)}
                 >
-                  <option value="MOCK">Simulator (Development Only)</option>
+                  <option value="MOCK">Test Simulation (Verification Only)</option>
                   <option value="AUTHORIZED_DEVICE_SIM">
-                    Authorized Device-Based SIM Calling
+                    Business SIM Calling (Provisioned Android)
                   </option>
                   <option value="EXOTEL">Cloud Bridge Telephony (Optional)</option>
                 </Select>
-
-                <Select
-                  id="cfg-subdomain"
-                  label="Exotel Cluster Region"
-                  value={exotelSubdomain}
-                  onChange={(e) => setExotelSubdomain(e.target.value)}
-                >
-                  <option value="api.in.exotel.com">Mumbai (api.in.exotel.com)</option>
-                  <option value="api.exotel.com">Singapore (api.exotel.com)</option>
-                </Select>
-
-                <Input
-                  id="cfg-caller-id"
-                  label="ExoPhone Virtual Number (Caller ID)"
-                  placeholder="+9180XXXXXXXX"
-                  value={callerIdNumber}
-                  onChange={(e) => setCallerIdNumber(e.target.value)}
-                />
-
-                <Input
-                  id="cfg-flow-app"
-                  label="Exotel App Bazaar Flow ID (Optional)"
-                  placeholder="e.g. 849201 (Greeting + Connect)"
-                  value={flowAppId}
-                  onChange={(e) => setFlowAppId(e.target.value)}
-                />
 
                 <Select
                   id="cfg-channels"
@@ -703,7 +677,7 @@ export function CallingSettingsPage() {
                   }
                 >
                   <option value="dual">Dual Channel (Stereo · Sales vs Customer)</option>
-                  <option value="single">Single Channel (Merged Mono)</option>
+                  <option value="single">Single Channel (Standard Mono)</option>
                 </Select>
 
                 <Select
@@ -713,18 +687,52 @@ export function CallingSettingsPage() {
                   onChange={(e) => setNoticeMode(e.target.value as NoticeMode)}
                 >
                   <option value="IN_APP_ONLY">
-                    In-App Notice Only (MOCK Simulator / In-App Disclosure)
+                    In-App Disclosure Only
                   </option>
                   <option value="DEVICE_IN_CALL_DISCLOSURE">
-                    Device In-Call Disclosure (Authorized Device SIM)
+                    Device In-Call Disclosure (Business SIM)
                   </option>
-                  <option value="EXOTEL_FLOW_GREETING">
-                    Exotel Flow Greeting Applet (Required for Real Recorded Calls)
-                  </option>
-                  <option value="EXOTEL_WAIT_URL">
-                    Exotel WaitUrl Audio Prompt (Wait Audio Only)
-                  </option>
+                  {providerName === 'EXOTEL' && (
+                    <>
+                      <option value="EXOTEL_FLOW_GREETING">
+                        Cloud Telephony Greeting Prompt
+                      </option>
+                      <option value="EXOTEL_WAIT_URL">
+                        Cloud Telephony Wait Audio Prompt
+                      </option>
+                    </>
+                  )}
                 </Select>
+
+                {providerName === 'EXOTEL' && (
+                  <>
+                    <Select
+                      id="cfg-subdomain"
+                      label="Cloud Telephony Region"
+                      value={exotelSubdomain}
+                      onChange={(e) => setExotelSubdomain(e.target.value)}
+                    >
+                      <option value="api.in.exotel.com">Mumbai Cluster</option>
+                      <option value="api.exotel.com">Singapore Cluster</option>
+                    </Select>
+
+                    <Input
+                      id="cfg-caller-id"
+                      label="Business Caller ID Number"
+                      placeholder="+9180XXXXXXXX"
+                      value={callerIdNumber}
+                      onChange={(e) => setCallerIdNumber(e.target.value)}
+                    />
+
+                    <Input
+                      id="cfg-flow-app"
+                      label="Greeting Flow ID (Optional)"
+                      placeholder="e.g. 849201"
+                      value={flowAppId}
+                      onChange={(e) => setFlowAppId(e.target.value)}
+                    />
+                  </>
+                )}
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -756,14 +764,16 @@ export function CallingSettingsPage() {
                     />
                     Mandatory Business Call Recording (Always On)
                   </label>
-                  <label className="flex items-center gap-2 font-medium text-[#0F172A] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={kycVerified}
-                      onChange={(e) => setKycVerified(e.target.checked)}
-                    />
-                    Confirm Exotel Business KYC Approved
-                  </label>
+                  {providerName === 'EXOTEL' && (
+                    <label className="flex items-center gap-2 font-medium text-[#0F172A] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={kycVerified}
+                        onChange={(e) => setKycVerified(e.target.checked)}
+                      />
+                      Confirm Business KYC Approved
+                    </label>
+                  )}
                 </div>
               </div>
 
@@ -779,7 +789,7 @@ export function CallingSettingsPage() {
               <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                 <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
                 <span>
-                  Salesperson in-app acknowledgement alone is <strong>not</strong> proof of customer consent. Production Exotel calls with recording enabled are blocked unless KYC verification and a provider audio/flow prompt are configured.
+                  Participants must be informed before or at call start when business recording is active. Recording safeguards and consent notices remain enforced for every business conversation.
                 </span>
               </div>
 

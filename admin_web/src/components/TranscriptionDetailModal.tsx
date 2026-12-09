@@ -790,8 +790,8 @@ function TranscriptionDetailWorkspace({
               {detail && (
                 <Badge tone="neutral">
                   {detail.source_type === 'MANUAL_UPLOAD'
-                    ? 'Manual Upload'
-                    : 'Exotel Call Recording'}
+                    ? 'Historical Upload'
+                    : 'Business Call Recording'}
                 </Badge>
               )}
             </div>
@@ -1300,24 +1300,24 @@ function TranscriptionDetailWorkspace({
                     )}
                   </div>
 
-                  {/* Ollama Runtime Health Indicator */}
+                  {/* Analysis Service Health Indicator */}
                   {analysisWorkspace && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-[11px]">
                       <span className="font-medium text-[#475569]">
-                        Local Engine: {analysisWorkspace.ollama_status.model_name}
+                        Conversation Analysis Service
                       </span>
                       {analysisWorkspace.ollama_status.reachable &&
                       analysisWorkspace.ollama_status.model_available ? (
                         <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                           <ShieldCheck className="h-3.5 w-3.5" />
-                          Ollama Ready
+                          Analysis Service Ready
                         </span>
                       ) : (
                         <span
-                          className="font-semibold text-rose-700"
+                          className="font-semibold text-amber-700"
                           title={analysisWorkspace.ollama_status.error || 'Unavailable'}
                         >
-                          Engine Unavailable
+                          Analysis temporarily unavailable
                         </span>
                       )}
                     </div>
@@ -1382,7 +1382,7 @@ function TranscriptionDetailWorkspace({
 
                   {!latestResult && detail.status === 'AVAILABLE' && (
                     <p className="text-[11px] text-[#64748B]">
-                      Run Local Transcription first before starting contextual risk analysis.
+                      Audio transcription completes automatically before conversation risk analysis runs.
                     </p>
                   )}
                 </div>
@@ -1412,7 +1412,9 @@ function TranscriptionDetailWorkspace({
                       </Badge>
                     ) : (
                       <Badge tone="neutral">
-                        {priceWorkspace?.status || 'NOT_STARTED'}
+                        {priceWorkspace?.status === 'NOT_STARTED' || !priceWorkspace?.status
+                          ? 'Awaiting Verification'
+                          : priceWorkspace.status.replace(/_/g, ' ')}
                       </Badge>
                     )}
                   </div>

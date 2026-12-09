@@ -259,13 +259,14 @@ class _SalesConstructionViewState extends State<_SalesConstructionView> {
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: projectId,
+                    isExpanded: true,
                     decoration:
                         const InputDecoration(labelText: 'Assigned Project'),
                     items: _projects
                         .map(
                           (p) => DropdownMenuItem(
                             value: p.id,
-                            child: Text(p.name),
+                            child: Text(p.name, overflow: TextOverflow.ellipsis),
                           ),
                         )
                         .toList(),

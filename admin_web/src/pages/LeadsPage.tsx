@@ -484,8 +484,8 @@ export function LeadsPage() {
         leads.length === 0 ? (
           <EmptyState
             icon={<Users className="h-5 w-5" />}
-            title="No leads match current filters"
-            description="Register a customer profile first, then create and assign sales leads to your team."
+            title="Your customer leads will appear here."
+            description="Register a customer profile first or clear active filters to track leads and follow-ups."
             action={
               <Button
                 size="sm"

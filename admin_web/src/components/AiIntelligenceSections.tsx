@@ -739,23 +739,23 @@ export function AiSystemStatusSection({
                 [
                   [
                     'auto_run_pipeline_on_manual_upload',
-                    'Auto-start complete 8-stage pipeline on Admin Web manual uploads',
+                    'Auto-start analysis when authorized historical recordings are imported',
                   ],
                   [
                     'auto_run_pipeline_on_authorized_ingestion',
-                    'Auto-start complete pipeline on authorized ingestion uploads',
+                    'Automatically analyze incoming authorized business call recordings',
                   ],
                   [
                     'auto_generate_unified_report',
-                    'Automatically assemble Unified AI Report when pipeline finishes',
+                    'Automatically generate conversation summary report after analysis',
                   ],
                   [
                     'auto_notify_on_completion',
-                    'Create administrator in-app notifications upon completion',
+                    'Notify administrators when conversation analysis completes',
                   ],
                   [
                     'notify_only_high_priority_findings',
-                    'Limit policy alert notifications strictly to HIGH-priority concerns',
+                    'Limit real-time alerts to high-priority concerns only',
                   ],
                 ] as const
               ).map(([field, label]) => (
@@ -778,19 +778,19 @@ export function AiSystemStatusSection({
           <div className="flex items-center gap-2">
             <HardDrive className="h-4 w-4 text-[#0B1F3A]" />
             <h3 className="text-sm font-bold text-[#0F172A]">
-              Provider-Independent Recording Ingestion Contract
+              Authorized Recording Governance
             </h3>
-            <Badge tone="neutral">Exotel / Device Recorder Ready</Badge>
+            <Badge tone="neutral">Automatic Ingestion Active</Badge>
           </div>
           <p className="text-xs leading-relaxed text-[#475569]">
-            Future authorized recording providers (e.g., approved Android business dialer or Exotel live webhook) ingest recordings cleanly through <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">POST /api/v1/ai/transcription/ingest</code> with consent verification, SHA-256 integrity checks, and duplicate prevention. Synthetic MOCK calls are blocked strictly from real AI processing.
+            Authorized business call recordings are ingested securely with participant consent verification, integrity verification, and duplicate prevention. Test simulation calls are kept strictly isolated from live compliance metrics.
           </p>
           <div className="flex flex-wrap gap-2 text-[11px] text-[#64748B]">
             <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-1">
               <ShieldCheck className="h-3.5 w-3.5 text-[#10B981]" /> Consent Mandatory
             </span>
             <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-1">
-              <ShieldAlert className="h-3.5 w-3.5 text-[#2563EB]" /> Telemetry MOCK Guarded
+              <ShieldAlert className="h-3.5 w-3.5 text-[#2563EB]" /> Test Calls Isolated
             </span>
           </div>
         </Card>

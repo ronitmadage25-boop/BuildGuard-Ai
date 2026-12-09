@@ -157,9 +157,16 @@ function getCookie(name: string): string | null {
 }
 
 async function parseErrorMessage(response: Response): Promise<string> {
+  if (response.status >= 500) {
+    return 'Something went wrong. Please try again.'
+  }
   try {
     const data = (await response.json()) as { detail?: unknown }
-    if (typeof data.detail === 'string') {
+    if (typeof data.detail === 'string' && data.detail.trim()) {
+      const lower = data.detail.toLowerCase()
+      if (lower.includes('cross-tenant') || lower.includes('tenant isolation')) {
+        return 'You do not have permission to access this information.'
+      }
       return data.detail
     }
     if (Array.isArray(data.detail) && data.detail.length > 0) {
@@ -169,7 +176,13 @@ async function parseErrorMessage(response: Response): Promise<string> {
   } catch {
     // Non-JSON error body
   }
-  return response.statusText || `Request failed (${response.status})`
+  if (response.status === 403) {
+    return 'You do not have permission to access this information.'
+  }
+  if (response.status === 404) {
+    return 'The requested record could not be found.'
+  }
+  return 'Unable to complete this request. Please try again.'
 }
 
 export async function refreshWebSession(): Promise<TokenResponse | null> {

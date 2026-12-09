@@ -151,8 +151,8 @@ export function ActivateAccountPage() {
               Activate your BuildGuard AI company workspace.
             </h1>
             <p className="text-sm leading-relaxed text-slate-300">
-              Set a private Argon2id-protected password using your single-use
-              organization invitation link. Activation tokens expire automatically
+              Set a private encrypted password using your single-use
+              organization invitation link. Activation links expire automatically
               and cannot be reused.
             </p>
           </div>
@@ -163,7 +163,7 @@ export function ActivateAccountPage() {
             <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
               <div className="flex items-center gap-2 text-xs font-semibold text-white">
                 <ShieldCheck className="h-4 w-4 text-[#2563EB]" />
-                <span>SHA-256 Token Verification</span>
+                <span>Verified Single-Use Invitation</span>
               </div>
               <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">
                 Tokens are stored exclusively as cryptographic hashes and revoked

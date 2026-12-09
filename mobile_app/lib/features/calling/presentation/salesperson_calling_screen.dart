@@ -283,9 +283,9 @@ class _SalesDialCustomersTabState extends State<_SalesDialCustomersTab> {
             if (elig.isSimulationMode) ...[
               const AppBanner(
                 tone: BannerTone.warning,
-                title: 'Simulation Mode (MOCK Provider)',
+                title: 'Test Simulation Mode',
                 message:
-                    'Calls placed in this environment use the backend simulator and do not connect to real cellular lines.',
+                    'Calls placed in this environment run in safe test simulation and do not dial customer mobile phones.',
               ),
               const SizedBox(height: 10),
             ],
@@ -293,11 +293,11 @@ class _SalesDialCustomersTabState extends State<_SalesDialCustomersTab> {
               tone: elig.eligible ? BannerTone.success : BannerTone.error,
               title: elig.networkAuthorized
                   ? 'Office Network Verified (${elig.matchedNetworkLabel ?? elig.verifiedClientIp})'
-                  : 'Outside Authorized Office Network',
+                  : 'Connect to Office Network',
               message: elig.eligible
                   ? (elig.deviceSimRecordingMode
-                      ? 'Ready for authorized SIM business calls.'
-                      : 'Ready for server-initiated Click-to-Call.')
+                      ? 'Ready to Call — Business SIM recording active.'
+                      : 'Ready to Call.')
                   : (elig.reasons.isNotEmpty
                       ? elig.reasons.join(' ')
                       : 'Calling unavailable right now. Ordinary CRM features continue to work.'),

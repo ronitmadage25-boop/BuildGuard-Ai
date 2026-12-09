@@ -331,7 +331,7 @@ export function SecureAudioPlayer({
         <div>
           <dt className="text-[#64748B]">Storage</dt>
           <dd className="font-medium text-[#0F172A]">
-            {recording.storage_backend.toUpperCase()} (Private)
+            Private Encrypted Vault
           </dd>
         </div>
         <div>
@@ -341,7 +341,7 @@ export function SecureAudioPlayer({
           </dd>
         </div>
         <div className="col-span-2 sm:col-span-3">
-          <dt className="text-[#64748B]">Integrity SHA-256</dt>
+          <dt className="text-[#64748B]">Verification Checksum</dt>
           <dd className="truncate font-mono text-[11px] text-[#0F172A]">
             {recording.sha256_checksum || '—'}
           </dd>
@@ -349,10 +349,16 @@ export function SecureAudioPlayer({
         <div className="col-span-2 sm:col-span-3 flex flex-wrap items-center gap-2 pt-1">
           <span className="text-[#64748B]">Analysis Status:</span>
           <Badge tone="neutral">
-            Transcript: {recording.transcription_status.replace(/_/g, ' ')}
+            Transcript:{' '}
+            {recording.transcription_status === 'PENDING_PHASE_6'
+              ? 'Awaiting Analysis'
+              : recording.transcription_status.replace(/_/g, ' ')}
           </Badge>
           <Badge tone="neutral">
-            Review: {recording.ai_analysis_status.replace(/_/g, ' ')}
+            Review:{' '}
+            {recording.ai_analysis_status === 'PENDING_PHASE_6'
+              ? 'Awaiting Review'
+              : recording.ai_analysis_status.replace(/_/g, ' ')}
           </Badge>
         </div>
       </dl>

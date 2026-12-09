@@ -304,8 +304,10 @@ export function CallsPage() {
           {config && (
             <Badge tone={config.is_simulation_mode ? 'warning' : 'navy'}>
               {config.is_simulation_mode
-                ? 'Simulation Mode (MOCK)'
-                : `Provider: ${config.provider_name}`}
+                ? 'Test Simulation Mode'
+                : config.provider_name === 'AUTHORIZED_DEVICE_SIM'
+                  ? 'Business SIM Calling'
+                  : 'Cloud Telephony'}
             </Badge>
           )}
           <Link to="/calling-settings">
@@ -327,33 +329,33 @@ export function CallsPage() {
       {config?.is_simulation_mode && (
         <AlertBanner
           tone="warning"
-          title="Development Simulation Mode Active"
+          title="Test Simulation Mode Active"
           action={
             <Link to="/calling-settings">
               <Button size="sm" variant="outline">
-                Configure Exotel
+                Calling Settings
               </Button>
             </Link>
           }
         >
-          Calling currently uses the <strong>MOCK</strong> simulator. Simulated calls and synthetic sample recordings do not connect to PSTN customer phones and are separated from live business metrics.
+          Calling currently runs in <strong>Test Simulation</strong> mode. Simulated calls and test sample recordings do not connect to customer phones and are separated from live business metrics.
         </AlertBanner>
       )}
 
-      {config && !config.is_simulation_mode && !config.exotel_ready_for_production && (
+      {config && config.provider_name === 'EXOTEL' && !config.exotel_ready_for_production && (
         <AlertBanner
           tone="error"
-          title="Exotel Production Readiness Incomplete"
+          title="Cloud Telephony Setup Incomplete"
           action={
             <Link to="/calling-settings">
               <Button size="sm" variant="outline">
-                Review Readiness
+                Review Settings
               </Button>
             </Link>
           }
         >
           {config.blocking_reasons[0] ||
-            'Verify Exotel credentials, KYC, webhook security, and pre-bridge customer disclosure before live calls.'}
+            'Verify telephony credentials, business KYC, webhook security, and pre-call customer disclosure before live calls.'}
         </AlertBanner>
       )}
 
@@ -648,8 +650,8 @@ export function CallsPage() {
           <div className="p-8">
             <EmptyState
               icon={<PhoneCall className="h-5 w-5" />}
-              title="No business calls match these filters"
-              description="Authorized Click-to-Call activity initiated from office networks will appear here with recording status and timeline events."
+              title="No business conversations recorded yet"
+              description="Your team's business conversations will appear here once calls are placed from authorized office networks."
             />
           </div>
         ) : (
@@ -805,9 +807,9 @@ export function CallsPage() {
         ) : selectedCall ? (
           <div className="max-h-[75vh] space-y-4 overflow-y-auto pr-1">
             {selectedCall.is_simulated && (
-              <AlertBanner tone="warning" title="Simulated Call Record">
+              <AlertBanner tone="warning" title="Test Simulation Call">
                 {selectedCall.simulation_disclaimer ||
-                  'Generated using development MOCK provider. Not a real PSTN call.'}
+                  'Simulated test call only — not placed over a cellular network and excluded from live metrics.'}
               </AlertBanner>
             )}
 

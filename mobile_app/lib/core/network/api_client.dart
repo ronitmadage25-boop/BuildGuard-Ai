@@ -1844,13 +1844,25 @@ class ApiClient {
     String? code;
     bool? ownedByCaller;
     String? existingCustomerId;
-    var message = 'Request failed with status ${response.statusCode}.';
+    if (response.statusCode >= 500) {
+      return ApiException(
+        response.statusCode,
+        'Something went wrong. Please try again.',
+      );
+    }
+    var message = response.statusCode == 403
+        ? 'You do not have permission to access this information.'
+        : 'Unable to complete this request. Please try again.';
     try {
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is Map<String, dynamic>) {
         final detail = decoded['detail'];
         if (detail is String && detail.isNotEmpty) {
-          message = detail;
+          final lower = detail.toLowerCase();
+          message = (lower.contains('cross-tenant') ||
+                  lower.contains('tenant isolation'))
+              ? 'You do not have permission to access this information.'
+              : detail;
         } else if (detail is Map<String, dynamic>) {
           if (detail['message'] is String &&
               (detail['message'] as String).isNotEmpty) {
@@ -1867,7 +1879,7 @@ class ApiClient {
         }
       }
     } catch (_) {
-      // Fallback below
+      // Fallback above
     }
     return ApiException(
       response.statusCode,

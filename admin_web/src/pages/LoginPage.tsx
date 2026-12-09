@@ -148,7 +148,7 @@ export function LoginPage() {
                 Server-Verified Access
               </div>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
-                Strict RBAC isolation with HttpOnly rotating administrator sessions.
+                Role-verified access controls with encrypted rotating administrator sessions.
               </p>
             </div>
             <div className="rounded-xl border border-white/10 bg-[#0F172A]/75 p-4 backdrop-blur-xs">

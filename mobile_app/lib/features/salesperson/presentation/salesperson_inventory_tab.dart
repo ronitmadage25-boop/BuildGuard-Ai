@@ -121,11 +121,15 @@ class _SalespersonInventoryTabState extends State<SalespersonInventoryTab> {
           if (_projects.isNotEmpty) ...[
             DropdownButtonFormField<String>(
               initialValue: _projectId ?? '',
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Project'),
               items: [
                 const DropdownMenuItem(value: '', child: Text('All Projects')),
                 ..._projects.map(
-                  (p) => DropdownMenuItem(value: p.id, child: Text(p.name)),
+                  (p) => DropdownMenuItem(
+                    value: p.id,
+                    child: Text(p.name, overflow: TextOverflow.ellipsis),
+                  ),
                 ),
               ],
               onChanged: (v) {
@@ -337,12 +341,13 @@ class _ReadOnlyUnitDetailSheetState extends State<_ReadOnlyUnitDetailSheet> {
                 ],
                 DropdownButtonFormField<String>(
                   initialValue: selectedCustomerId,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Customer'),
                   items: customers
                       .map(
                         (c) => DropdownMenuItem(
                           value: c.id,
-                          child: Text(c.fullName),
+                          child: Text(c.fullName, overflow: TextOverflow.ellipsis),
                         ),
                       )
                       .toList(),

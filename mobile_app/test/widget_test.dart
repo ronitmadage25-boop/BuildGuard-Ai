@@ -660,7 +660,7 @@ void main() {
       await tester.tap(find.text('Business Calling'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Simulation Mode (MOCK Provider)'), findsOneWidget);
+      expect(find.text('Test Simulation Mode'), findsOneWidget);
       expect(find.text('Rohan Kapoor'), findsOneWidget);
 
       await tester.tap(find.text('Call Customer').first);
@@ -679,14 +679,14 @@ void main() {
       expect(find.text('Business Call Progress'), findsOneWidget);
       expect(find.text('Native Cellular Call Handling'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Complete (Mock)'),
+        find.text('Complete Test Call'),
         150,
         scrollable: find.byType(Scrollable).last,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Complete (Mock)'), findsOneWidget);
+      expect(find.text('Complete Test Call'), findsOneWidget);
 
-      await tester.tap(find.text('Complete (Mock)'));
+      await tester.tap(find.text('Complete Test Call'));
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListView).first, const Offset(0, 500));
       await tester.pumpAndSettle();
@@ -1121,7 +1121,7 @@ void main() {
       await tester.tap(find.text('Business Calling'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Outside Authorized Office Network'), findsOneWidget);
+      expect(find.text('Connect to Office Network'), findsOneWidget);
       await tester.tap(find.text('Call Customer').first);
       await tester.pumpAndSettle();
 
@@ -1322,7 +1322,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Simulation Mode (MOCK Provider)'), findsOneWidget);
+      expect(find.text('Test Simulation Mode'), findsOneWidget);
       expect(find.text('Total Calls'), findsOneWidget);
       expect(find.text('Priya Kulkarni'), findsOneWidget);
 
@@ -2533,13 +2533,15 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
-        find.text('Admin Device Recorder Diagnostics'),
+        find.text('Advanced Device Recorder Diagnostics'),
         300,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Admin Device Recorder Diagnostics'), findsOneWidget);
+      expect(find.text('Advanced Device Recorder Diagnostics'), findsOneWidget);
+      await tester.tap(find.text('Advanced Device Recorder Diagnostics'));
+      await tester.pumpAndSettle();
       expect(find.text('Shizuku Active'), findsOneWidget);
       expect(
         find.text('Device: OPPO CPH2127 (Android SDK 31)'),

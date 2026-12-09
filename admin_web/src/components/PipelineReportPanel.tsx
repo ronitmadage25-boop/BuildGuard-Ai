@@ -152,7 +152,7 @@ export function PipelineReportPanel({
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-[#2563EB]" />
               <h4 className="text-sm font-bold text-[#0F172A]">
-                Automated End-to-End AI Pipeline
+                Automated Conversation Analysis
               </h4>
               <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
             </div>

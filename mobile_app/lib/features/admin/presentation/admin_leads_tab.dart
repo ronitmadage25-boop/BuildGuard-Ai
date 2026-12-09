@@ -521,12 +521,13 @@ class _AdminLeadDetailSheetState extends State<_AdminLeadDetailSheet> {
             if (widget.salespersons.isNotEmpty) ...[
               DropdownButtonFormField<String>(
                 initialValue: _selectedSalespersonId,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Assign Salesperson'),
                 items: widget.salespersons
                     .map(
                       (sp) => DropdownMenuItem(
                         value: sp.id,
-                        child: Text(sp.fullName),
+                        child: Text(sp.fullName, overflow: TextOverflow.ellipsis),
                       ),
                     )
                     .toList(),

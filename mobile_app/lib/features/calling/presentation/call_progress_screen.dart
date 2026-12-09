@@ -260,9 +260,9 @@ class _CallProgressScreenState extends State<CallProgressScreen>
               if (_call.isSimulated) ...[
                 AppBanner(
                   tone: BannerTone.warning,
-                  title: 'Simulation Mode (MOCK)',
+                  title: 'Test Simulation Mode',
                   message: _call.simulationDisclaimer ??
-                      'Simulated call record — no PSTN cellular call was placed.',
+                      'Simulated test call only — no cellular call was placed.',
                 ),
                 const SizedBox(height: 12),
               ],
@@ -346,12 +346,12 @@ class _CallProgressScreenState extends State<CallProgressScreen>
                         ),
                         if (_call.isSimulated)
                           const AppBadge(
-                            label: 'MOCK CALL',
+                            label: 'TEST SIMULATION',
                             tone: BadgeTone.warning,
                           )
                         else
                           AppBadge(
-                            label: _call.providerName,
+                            label: formatCallingProviderLabel(_call.providerName),
                             tone: BadgeTone.primary,
                           ),
                       ],
@@ -630,7 +630,7 @@ class _CallProgressScreenState extends State<CallProgressScreen>
                             icon: const Icon(Icons.sync, size: 18),
                             label: Text(
                               _call.isSimulated && !_call.isTerminal
-                                  ? (_syncing ? 'Simulating...' : 'Complete (Mock)')
+                                  ? (_syncing ? 'Completing...' : 'Complete Test Call')
                                   : (_syncing ? 'Syncing...' : 'Sync Status'),
                             ),
                           ),

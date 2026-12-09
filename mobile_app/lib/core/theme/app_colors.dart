@@ -5,10 +5,11 @@ class AppColors {
   AppColors._();
 
   static const Color midnightNavy = Color(0xFF0F172A);
-  static const Color deepNavy = Color(0xFF0B1F3A);
+  static const Color deepNavy = Color(0xFF021F3A);
   static const Color primaryBlue = Color(0xFF2563EB);
   static const Color brightBlue = Color(0xFF3B82F6);
   static const Color primaryBlueDark = Color(0xFF1D4ED8);
+  static const Color tealAccent = Color(0xFF01A699);
   static const Color background = Color(0xFFF8FAFC);
   static const Color white = Color(0xFFFFFFFF);
   static const Color primaryText = Color(0xFF0F172A);

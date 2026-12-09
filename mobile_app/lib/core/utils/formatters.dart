@@ -156,3 +156,26 @@ String formatBytesCompact(int? bytes) {
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
   return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
 }
+
+String formatPipelineStatusLabel(String status) {
+  return switch (status) {
+    'NOT_STARTED' => 'Awaiting Analysis',
+    'QUEUED' => 'Queued for Analysis',
+    'PROCESSING' => 'Analyzing Conversation',
+    'COMPLETED' => 'Analysis Complete',
+    'COMPLETED_WITH_WARNINGS' => 'Completed with Warnings',
+    'NEEDS_ADMIN_INPUT' => 'Requires Your Attention',
+    'FAILED' => 'Analysis Failed',
+    'CANCELLED' => 'Cancelled',
+    _ => formatStatusLabel(status),
+  };
+}
+
+String formatCallingProviderLabel(String provider) {
+  return switch (provider) {
+    'MOCK' => 'Test Simulation',
+    'AUTHORIZED_DEVICE_SIM' => 'Business SIM Calling',
+    'EXOTEL' => 'Cloud Telephony',
+    _ => formatStatusLabel(provider),
+  };
+}

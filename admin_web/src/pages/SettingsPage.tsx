@@ -156,7 +156,7 @@ export function SettingsPage() {
               Business Calling &amp; Office Network Settings
             </h3>
             <p className="text-xs text-[#64748B]">
-              Manage office public IP/CIDR rules, Exotel readiness, recording consent disclosure, and employee cellular numbers.
+              Manage authorized office networks, business calling method, recording consent disclosure, and employee phone numbers.
             </p>
           </div>
         </div>

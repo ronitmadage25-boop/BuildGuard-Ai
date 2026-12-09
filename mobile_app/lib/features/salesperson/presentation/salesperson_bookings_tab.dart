@@ -124,6 +124,7 @@ class _SalespersonBookingsTabState extends State<SalespersonBookingsTab> {
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     initialValue: unitId,
+                    isExpanded: true,
                     decoration:
                         const InputDecoration(labelText: 'Available Unit'),
                     items: availableUnits
@@ -132,6 +133,7 @@ class _SalespersonBookingsTabState extends State<SalespersonBookingsTab> {
                             value: u.id,
                             child: Text(
                               '${u.unitNumber} — ${formatINR(u.approvedTotalPrice)}',
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         )

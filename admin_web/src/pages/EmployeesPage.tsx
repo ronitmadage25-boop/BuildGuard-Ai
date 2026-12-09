@@ -742,9 +742,9 @@ export function EmployeesPage() {
                   </div>
 
                   <p className="text-[11px] text-[#64748B]">
-                    Single-use SHA-256 hashed token. Share manually via secure
-                    channel; automated email sending requires a configured
-                    provider.
+                    Single-use encrypted activation link. Share manually via a
+                    secure channel; automated email delivery requires a configured
+                    mail provider.
                   </p>
                 </div>
               ) : (

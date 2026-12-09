@@ -185,7 +185,7 @@ class AdminMoreTab extends StatelessWidget {
         MoreMenuTile(
           icon: Icons.settings_phone_outlined,
           title: 'Calling Settings',
-          description: 'Authorized office CIDRs, provider readiness & consent rules',
+          description: 'Authorized office networks, calling policy & consent rules',
           onTap: () => _open(context, AdminMoreSection.callingSettings),
         ),
         const SizedBox(height: 10),

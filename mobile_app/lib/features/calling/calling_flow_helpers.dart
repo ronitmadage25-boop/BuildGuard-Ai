@@ -362,9 +362,9 @@ class _ConfirmBusinessCallDialogState
             if (elig.isSimulationMode) ...[
               const AppBanner(
                 tone: BannerTone.warning,
-                title: 'Simulation Mode (MOCK)',
+                title: 'Test Simulation Mode',
                 message:
-                    'Calls will use the development simulator and will NOT dial cellular phones.',
+                    'Calls will run in safe simulation mode and will NOT dial cellular phones.',
               ),
               const SizedBox(height: 10),
             ],
@@ -383,15 +383,15 @@ class _ConfirmBusinessCallDialogState
               children: [
                 AppBadge(
                   label:
-                      'Office IP Verified (${elig.matchedNetworkLabel ?? elig.verifiedClientIp ?? ''})',
+                      'Office Network Verified (${elig.matchedNetworkLabel ?? elig.verifiedClientIp ?? ''})',
                   tone: BadgeTone.success,
                 ),
                 AppBadge(
                   label: elig.isSimulationMode
-                      ? 'MOCK Simulator'
+                      ? 'Test Simulation'
                       : (elig.deviceSimRecordingMode
-                          ? 'Authorized SIM Call'
-                          : elig.providerName),
+                          ? 'Business SIM Call'
+                          : 'Cloud Telephony'),
                   tone: elig.isSimulationMode ? BadgeTone.warning : BadgeTone.navy,
                 ),
                 if (elig.deviceSimRecordingMode)

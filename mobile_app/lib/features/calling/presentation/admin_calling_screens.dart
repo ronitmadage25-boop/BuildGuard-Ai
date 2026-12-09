@@ -131,9 +131,9 @@ class _AdminCallsDashboardScreenState extends State<AdminCallsDashboardScreen> {
           if (cfg != null && cfg.isSimulationMode) ...[
             const AppBanner(
               tone: BannerTone.warning,
-              title: 'Simulation Mode (MOCK Provider)',
+              title: 'Test Simulation Mode',
               message:
-                  'Simulated mock calls & sample audio are labeled explicitly and separated from live customer call totals.',
+                  'Simulated test calls & sample audio are labeled explicitly and separated from live customer call metrics.',
             ),
             const SizedBox(height: 12),
           ],
@@ -160,7 +160,7 @@ class _AdminCallsDashboardScreenState extends State<AdminCallsDashboardScreen> {
                   child: _kpi(
                     'Total Calls',
                     '${s?.totalCalls ?? 0}',
-                    '${s?.realCalls ?? 0} live · ${s?.simulatedCalls ?? 0} mock',
+                    '${s?.realCalls ?? 0} live · ${s?.simulatedCalls ?? 0} test',
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -526,8 +526,9 @@ class _AdminCallDetailSheetState extends State<_AdminCallDetailSheet> {
             if (call.isSimulated) ...[
               AppBanner(
                 tone: BannerTone.warning,
-                title: 'Simulated Mock Call',
-                message: call.simulationDisclaimer ?? 'Mock simulation record.',
+                title: 'Test Simulation Call',
+                message: call.simulationDisclaimer ??
+                    'Simulated test call only — not placed over a cellular line.',
               ),
               const SizedBox(height: 10),
             ],
@@ -742,24 +743,27 @@ class _AdminCallingSettingsScreenState
               const SizedBox(height: 8),
               TextField(
                 controller: cidrCtrl,
-                decoration: const InputDecoration(labelText: 'Public IP or CIDR'),
+                decoration: const InputDecoration(
+                  labelText: 'Office Public IP or Network Range',
+                ),
               ),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: netType,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Network Type'),
                 items: const [
                   DropdownMenuItem(
                     value: 'OFFICE_STATIC_IP',
-                    child: Text('Office Static IP'),
+                    child: Text('Office Static IP', overflow: TextOverflow.ellipsis),
                   ),
                   DropdownMenuItem(
                     value: 'OFFICE_CIDR',
-                    child: Text('Office CIDR'),
+                    child: Text('Office Network Range', overflow: TextOverflow.ellipsis),
                   ),
                   DropdownMenuItem(
                     value: 'CORPORATE_VPN',
-                    child: Text('Corporate VPN'),
+                    child: Text('Corporate VPN', overflow: TextOverflow.ellipsis),
                   ),
                 ],
                 onChanged: (v) {
@@ -877,7 +881,7 @@ class _AdminCallingSettingsScreenState
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'Office IP verification controls call initiation and cannot guarantee that an established cellular PSTN call ends if Wi-Fi disconnects.',
+                      'Office network verification applies when initiating a business call. An ongoing cellular call continues uninterrupted if Wi-Fi changes.',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: AppColors.secondaryText,
@@ -1170,29 +1174,41 @@ class _AdminCallingSettingsScreenState
             const SizedBox(height: 12),
             if (_recorderDiag != null)
               AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            'Admin Device Recorder Diagnostics',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
+                padding: EdgeInsets.zero,
+                child: ExpansionTile(
+                  tilePadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                  shape: const Border(),
+                  title: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Advanced Device Recorder Diagnostics',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                        AppBadge(
-                          label: _recorderDiag!.ready ? 'READY' : _recorderDiag!.statusCode,
-                          tone: _recorderDiag!.ready
-                              ? BadgeTone.success
-                              : BadgeTone.warning,
-                        ),
-                      ],
+                      ),
+                      AppBadge(
+                        label: _recorderDiag!.ready ? 'Ready' : 'Setup Required',
+                        tone: _recorderDiag!.ready
+                            ? BadgeTone.success
+                            : BadgeTone.warning,
+                      ),
+                    ],
+                  ),
+                  subtitle: Text(
+                    _recorderDiag!.userMessage,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.secondaryText,
                     ),
-                    const SizedBox(height: 6),
+                  ),
+                  children: [
                     Text(
                       _recorderDiag!.diagnosticDetail,
                       style: const TextStyle(

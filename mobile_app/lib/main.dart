@@ -104,8 +104,14 @@ class _BuildGuardAppState extends State<BuildGuardApp> {
               }
           }
 
+          final disableAnim =
+              MediaQuery.maybeDisableAnimationsOf(context) ?? false;
           return AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
+            duration: disableAnim
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
             child: child,
           );
         },

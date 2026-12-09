@@ -557,6 +557,7 @@ class _SalesLeadDetailSheetState extends State<_SalesLeadDetailSheet> {
             const SizedBox(height: 14),
             DropdownButtonFormField<String>(
               initialValue: _stage,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Update Lead Stage'),
               items: _allowedStages
                   .map(
@@ -594,6 +595,7 @@ class _SalesLeadDetailSheetState extends State<_SalesLeadDetailSheet> {
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               initialValue: _activityType,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Activity Type'),
               items: const [
                 DropdownMenuItem(value: 'NOTE_ADDED', child: Text('Note Added')),
