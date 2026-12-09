@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/calling_models.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/native_call_recorder_service.dart';
+import '../../../core/services/recording_upload_queue_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import 'presentation/call_progress_screen.dart';
@@ -114,9 +116,78 @@ Future<void> startVerifiedBusinessCallFlow(
   }
 
   final verifiedEligibility = eligibility;
+  RecordingUploadQueueService.instance.bindApiClient(api);
+
+  // For Call Again from call history, resolve unmasked customer phone if needed.
+  var dialPhone = customerPhone;
+  if (verifiedEligibility.deviceSimRecordingMode &&
+      (dialPhone.contains('*') || dialPhone.trim().isEmpty)) {
+    try {
+      final customerDetail = await api.getCustomer(customerId);
+      dialPhone = customerDetail.primaryPhone;
+    } catch (_) {
+      // Keep original phone if lookup fails; readiness check will handle below.
+    }
+  }
+
+  DeviceRecorderReadiness? deviceReadiness;
+  if (verifiedEligibility.deviceSimRecordingMode) {
+    deviceReadiness = await NativeCallRecorderService.instance
+        .checkReadiness(attemptBind: true);
+    if (!context.mounted) return;
+    if (!deviceReadiness.ready) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final current = deviceReadiness!;
+            return AlertDialog(
+              title: const Text('Recorder Setup Required'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AppBanner(
+                    tone: BannerTone.warning,
+                    title: current.userMessage,
+                    message:
+                        'Business calls require approved call recording on this phone. Ask your administrator to enable or re-verify recording setup (including after any device restart) before calling.',
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () async {
+                    final refreshed = await NativeCallRecorderService.instance
+                        .requestPermissions();
+                    deviceReadiness = refreshed;
+                    if (refreshed.ready && ctx.mounted) {
+                      Navigator.of(ctx).pop();
+                    } else if (ctx.mounted) {
+                      setDialogState(() {});
+                    }
+                  },
+                  child: const Text('Check Permissions'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Close'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if (deviceReadiness?.ready != true || !context.mounted) {
+        return;
+      }
+    }
+  }
+
   final idempotencyKey =
       'mob_${DateTime.now().millisecondsSinceEpoch}_${customerId.substring(0, customerId.length >= 6 ? 6 : customerId.length)}';
 
+  if (!context.mounted) return;
   final initiatedCall = await showDialog<BusinessCallItem>(
     context: context,
     barrierDismissible: false,
@@ -125,14 +196,55 @@ Future<void> startVerifiedBusinessCallFlow(
       eligibility: verifiedEligibility,
       customerId: customerId,
       customerName: customerName,
-      customerPhone: customerPhone,
+      customerPhone: dialPhone,
       leadId: leadId,
       propertyUnitId: propertyUnitId,
       idempotencyKey: idempotencyKey,
+      deviceReadiness: deviceReadiness,
     ),
   );
 
   if (initiatedCall == null || !context.mounted) return;
+
+  if (initiatedCall.providerName == 'AUTHORIZED_DEVICE_SIM') {
+    final dialRes =
+        await NativeCallRecorderService.instance.armAndDialBusinessCall(
+      businessCallId: initiatedCall.id,
+      phoneNumber: dialPhone,
+      customerLabel: customerName,
+    );
+    if (!dialRes.started) {
+      try {
+        await api.reportDeviceCallState(
+          callId: initiatedCall.id,
+          status: 'FAILED',
+          failureReason: dialRes.message ?? dialRes.statusCode,
+        );
+      } catch (_) {
+        // Best-effort failure status report
+      }
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Recorder Setup Required'),
+          content: Text(
+            dialRes.message ??
+                'Unable to prepare business call recording on this phone.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+  }
+
+  if (!context.mounted) return;
   final navigator = Navigator.of(context);
   final pushFuture = navigator.push<void>(
     MaterialPageRoute<void>(
@@ -140,6 +252,7 @@ Future<void> startVerifiedBusinessCallFlow(
         api: api,
         initialCall: initiatedCall,
         customerName: customerName,
+        customerPhone: dialPhone,
         onRetryCall: () {
           navigator.pop();
           startVerifiedBusinessCallFlow(
@@ -147,7 +260,7 @@ Future<void> startVerifiedBusinessCallFlow(
             api: api,
             customerId: customerId,
             customerName: customerName,
-            customerPhone: customerPhone,
+            customerPhone: dialPhone,
             leadId: leadId,
             propertyUnitId: propertyUnitId,
             onCallCreated: onCallCreated,
@@ -170,6 +283,7 @@ class _ConfirmBusinessCallDialog extends StatefulWidget {
     this.leadId,
     this.propertyUnitId,
     required this.idempotencyKey,
+    this.deviceReadiness,
   });
 
   final ApiClient api;
@@ -180,6 +294,7 @@ class _ConfirmBusinessCallDialog extends StatefulWidget {
   final String? leadId;
   final String? propertyUnitId;
   final String idempotencyKey;
+  final DeviceRecorderReadiness? deviceReadiness;
 
   @override
   State<_ConfirmBusinessCallDialog> createState() =>
@@ -213,6 +328,12 @@ class _ConfirmBusinessCallDialogState
         idempotencyKey: widget.idempotencyKey,
         recordingNoticeAcknowledged:
             !widget.eligibility.recordingNoticeRequired || _noticeAcknowledged,
+        recorderReady: widget.eligibility.deviceSimRecordingMode
+            ? (widget.deviceReadiness?.ready ?? false)
+            : null,
+        deviceRecorderStatus: widget.eligibility.deviceSimRecordingMode
+            ? (widget.deviceReadiness?.statusCode ?? 'RECORDER_SETUP_REQUIRED')
+            : null,
       );
       if (mounted) {
         Navigator.of(context).pop(result);
@@ -266,18 +387,35 @@ class _ConfirmBusinessCallDialogState
                   tone: BadgeTone.success,
                 ),
                 AppBadge(
-                  label: elig.isSimulationMode ? 'MOCK Simulator' : elig.providerName,
+                  label: elig.isSimulationMode
+                      ? 'MOCK Simulator'
+                      : (elig.deviceSimRecordingMode
+                          ? 'Authorized SIM Call'
+                          : elig.providerName),
                   tone: elig.isSimulationMode ? BadgeTone.warning : BadgeTone.navy,
                 ),
+                if (elig.deviceSimRecordingMode)
+                  const AppBadge(
+                    label: 'Ready to Call',
+                    tone: BadgeTone.success,
+                  ),
               ],
             ),
             const SizedBox(height: 12),
-            const AppBanner(
-              tone: BannerTone.info,
-              title: 'How Click-to-Call Connects',
-              message:
-                  'Your registered mobile phone will receive an incoming call FIRST. After you pick up, the system will dial and bridge the customer.',
-            ),
+            if (elig.deviceSimRecordingMode)
+              const AppBanner(
+                tone: BannerTone.info,
+                title: 'Authorized Business SIM Call',
+                message:
+                    'Your phone dialer will place a normal SIM call directly to the customer. Only this business call is recorded and submitted securely after hang-up.',
+              )
+            else
+              const AppBanner(
+                tone: BannerTone.info,
+                title: 'How Click-to-Call Connects',
+                message:
+                    'Your registered mobile phone will receive an incoming call FIRST. After you pick up, the system will dial and bridge the customer.',
+              ),
             if (elig.recordingNoticeRequired) ...[
               const SizedBox(height: 12),
               Container(

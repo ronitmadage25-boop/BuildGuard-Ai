@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/models/calling_models.dart';
 import '../../../core/models/crm_models.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/native_call_recorder_service.dart';
+import '../../../core/services/recording_upload_queue_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/app_widgets.dart';
@@ -95,6 +97,7 @@ class _SalesDialCustomersTab extends StatefulWidget {
 
 class _SalesDialCustomersTabState extends State<_SalesDialCustomersTab> {
   CallingEligibilityResult? _eligibility;
+  DeviceRecorderReadiness? _deviceReadiness;
   List<CustomerItem> _customers = const [];
   List<LeadItem> _leads = const [];
   String _search = '';
@@ -104,6 +107,7 @@ class _SalesDialCustomersTabState extends State<_SalesDialCustomersTab> {
   @override
   void initState() {
     super.initState();
+    RecordingUploadQueueService.instance.bindApiClient(widget.api);
     _load();
   }
 
@@ -121,9 +125,16 @@ class _SalesDialCustomersTabState extends State<_SalesDialCustomersTab> {
         ),
         widget.api.listLeads(pageSize: 100),
       ]);
+      final elig = results[0] as CallingEligibilityResult;
+      DeviceRecorderReadiness? devReadiness;
+      if (elig.deviceSimRecordingMode) {
+        devReadiness = await NativeCallRecorderService.instance
+            .checkReadiness(attemptBind: true);
+      }
       if (!mounted) return;
       setState(() {
-        _eligibility = results[0] as CallingEligibilityResult;
+        _eligibility = elig;
+        _deviceReadiness = devReadiness;
         _customers = (results[1] as PaginatedList<CustomerItem>).items;
         _leads = (results[2] as PaginatedList<LeadItem>).items;
       });
@@ -284,13 +295,69 @@ class _SalesDialCustomersTabState extends State<_SalesDialCustomersTab> {
                   ? 'Office Network Verified (${elig.matchedNetworkLabel ?? elig.verifiedClientIp})'
                   : 'Outside Authorized Office Network',
               message: elig.eligible
-                  ? 'Ready for server-initiated Click-to-Call.'
+                  ? (elig.deviceSimRecordingMode
+                      ? 'Ready for authorized SIM business calls.'
+                      : 'Ready for server-initiated Click-to-Call.')
                   : (elig.reasons.isNotEmpty
                       ? elig.reasons.join(' ')
                       : 'Calling unavailable right now. Ordinary CRM features continue to work.'),
             ),
+            if (elig.deviceSimRecordingMode && _deviceReadiness != null) ...[
+              const SizedBox(height: 10),
+              AppBanner(
+                tone: _deviceReadiness!.ready
+                    ? BannerTone.success
+                    : BannerTone.warning,
+                title: _deviceReadiness!.userMessage,
+                message: _deviceReadiness!.ready
+                    ? 'Business call recording is ready on this device.'
+                    : 'Call recording setup is required on this device before placing business calls. Ask your administrator to verify phone setup.',
+                action: _deviceReadiness!.ready
+                    ? null
+                    : TextButton(
+                        onPressed: () async {
+                          final refreshed = await NativeCallRecorderService
+                              .instance
+                              .requestPermissions();
+                          if (!mounted) return;
+                          setState(() => _deviceReadiness = refreshed);
+                        },
+                        child: const Text('Check Setup'),
+                      ),
+              ),
+            ],
             const SizedBox(height: 12),
           ],
+          ValueListenableBuilder<Map<String, PendingRecordingUpload>>(
+            valueListenable:
+                RecordingUploadQueueService.instance.itemsNotifier,
+            builder: (context, queueMap, _) {
+              final unresolved = queueMap.values
+                  .where((e) => e.stage != RecordingUploadStage.submitted)
+                  .toList();
+              if (unresolved.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              final latest = unresolved.first;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: AppBanner(
+                  tone: latest.stage == RecordingUploadStage.failed
+                      ? BannerTone.error
+                      : BannerTone.info,
+                  title:
+                      '${latest.userStatusLabel} (${unresolved.length} recording${unresolved.length == 1 ? '' : 's'})',
+                  message: latest.lastError ??
+                      'Pending business call recording for ${latest.customerName} is queued for secure upload.',
+                  action: TextButton(
+                    onPressed: () => RecordingUploadQueueService.instance
+                        .flushPendingUploads(api: widget.api),
+                    child: const Text('Retry'),
+                  ),
+                ),
+              );
+            },
+          ),
           Row(
             children: [
               Expanded(

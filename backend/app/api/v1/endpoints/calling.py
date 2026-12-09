@@ -9,7 +9,18 @@ from typing import Any
 from urllib.parse import parse_qs
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -24,6 +35,8 @@ from app.modules.calling.schemas import (
     CallingSummaryResponse,
     CallRecordingDeleteRequest,
     CallRecordingSummaryResponse,
+    DeviceCallStateUpdateRequest,
+    DeviceRecordingUploadResponse,
     OfficeNetworkCreateRequest,
     OfficeNetworkListResponse,
     OfficeNetworkResponse,
@@ -332,6 +345,79 @@ def sync_business_call(
         settings=settings,
         http_client=http_client,
         allow_insecure_test_hosts=allow_insecure_hosts,
+    )
+
+
+@router.post("/calls/{call_id}/device-state", response_model=BusinessCallResponse)
+def report_device_call_state(
+    call_id: uuid.UUID,
+    payload: DeviceCallStateUpdateRequest,
+    request: Request,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> BusinessCallResponse:
+    return service.update_device_call_state(
+        db,
+        current_user=current_user,
+        call_id=call_id,
+        payload=payload,
+        settings=settings,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
+    )
+
+
+@router.post(
+    "/calls/{call_id}/device-recording",
+    response_model=DeviceRecordingUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_device_call_recording(
+    call_id: uuid.UUID,
+    request: Request,
+    audio_file: UploadFile = File(...),
+    consent_confirmed: bool = Form(...),
+    sha256_checksum: str | None = Form(default=None),
+    recorded_at: datetime | None = Form(default=None),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> DeviceRecordingUploadResponse:
+    max_allowed = min(
+        max(1, settings.recording_max_size_bytes),
+        max(1, settings.max_audio_upload_mb) * 1024 * 1024,
+    )
+    chunks: list[bytes] = []
+    total_read = 0
+    try:
+        while True:
+            chunk = await audio_file.read(1024 * 1024)
+            if not chunk:
+                break
+            total_read += len(chunk)
+            if total_read > max_allowed:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail="Audio recording exceeds maximum configured upload size.",
+                )
+            chunks.append(chunk)
+    finally:
+        await audio_file.close()
+
+    return service.upload_authorized_device_recording(
+        db,
+        current_user=current_user,
+        call_id=call_id,
+        settings=settings,
+        file_bytes=b"".join(chunks),
+        original_filename=audio_file.filename,
+        declared_mime=audio_file.content_type,
+        consent_confirmed=consent_confirmed,
+        expected_sha256=sha256_checksum,
+        recorded_at=recorded_at,
+        ip_address=get_client_ip(request),
+        user_agent=get_user_agent(request),
     )
 
 

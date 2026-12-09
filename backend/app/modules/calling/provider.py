@@ -667,6 +667,62 @@ class MockTelephonyProvider(TelephonyProvider):
         )
 
 
+class AuthorizedDeviceSimProvider(TelephonyProvider):
+    """Authorized company-device cellular SIM calling with explicit in-app consented recording."""
+
+    provider_name = "AUTHORIZED_DEVICE_SIM"
+    is_simulated = False
+
+    def initiate_call(self, req: ProviderInitiateRequest) -> ProviderInitiateResult:
+        device_sid = f"sim_{req.internal_call_id.hex}"
+        return ProviderInitiateResult(
+            provider_name=self.provider_name,
+            is_simulated=False,
+            provider_call_sid=device_sid,
+            normalized_status="INITIATED",
+            raw_status="DEVICE_SIM_AWAITING_DIALER",
+            caller_id_used=req.from_number,
+            raw_payload={
+                "mode": "AUTHORIZED_DEVICE_SIM",
+                "internal_call_id": str(req.internal_call_id),
+                "recording_channels": req.recording_channels,
+                "notice": "Authorized SIM call initialized; local Shizuku-assisted recorder armed cleanly.",
+            },
+        )
+
+    def get_call_status(self, provider_call_sid: str) -> ProviderCallStatusResult:
+        raise TelephonyProviderError(
+            "Authorized device SIM calls report lifecycle status and recordings directly from the salesperson's device.",
+            status_code=400,
+            retryable=False,
+            provider_code="DEVICE_SIM_CLIENT_REPORTED",
+        )
+
+    def download_recording(
+        self, recording_url: str, *, max_size_bytes: int
+    ) -> ProviderRecordingDownload:
+        raise TelephonyProviderError(
+            "Authorized device SIM recordings are uploaded directly by the authenticated device client.",
+            status_code=400,
+            retryable=False,
+            provider_code="DEVICE_SIM_DIRECT_UPLOAD",
+        )
+
+    def verify_and_parse_webhook(
+        self,
+        *,
+        raw_body: bytes,
+        payload: dict[str, Any],
+        headers: dict[str, str],
+        query_params: dict[str, str],
+        verified_peer_ip: str | None,
+    ) -> ProviderWebhookEvent:
+        raise WebhookAuthError(
+            "Authorized device SIM provider does not accept external telephony webhooks.",
+            status_code=400,
+        )
+
+
 def get_telephony_provider(
     provider_name: str,
     settings: Settings,
@@ -684,6 +740,8 @@ def get_telephony_provider(
             http_client=http_client,
             allow_insecure_test_hosts=allow_insecure_test_hosts,
         )
+    if normalized == "AUTHORIZED_DEVICE_SIM":
+        return AuthorizedDeviceSimProvider()
     if normalized == "MOCK":
         return MockTelephonyProvider()
     raise TelephonyProviderError(

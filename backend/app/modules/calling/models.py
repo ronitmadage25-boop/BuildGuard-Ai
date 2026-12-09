@@ -154,7 +154,7 @@ class TelephonyProviderConfig(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "provider_name IN ('MOCK', 'EXOTEL')",
+            "provider_name IN ('MOCK', 'EXOTEL', 'AUTHORIZED_DEVICE_SIM')",
             name="telephony_provider_configs_provider_valid",
         ),
         CheckConstraint(
@@ -162,7 +162,7 @@ class TelephonyProviderConfig(Base):
             name="telephony_provider_configs_channels_valid",
         ),
         CheckConstraint(
-            "recording_notice_mode IN ('IN_APP_ONLY', 'EXOTEL_WAIT_URL', 'EXOTEL_FLOW_GREETING')",
+            "recording_notice_mode IN ('IN_APP_ONLY', 'EXOTEL_WAIT_URL', 'EXOTEL_FLOW_GREETING', 'DEVICE_IN_CALL_DISCLOSURE')",
             name="telephony_provider_configs_notice_mode_valid",
         ),
         CheckConstraint(
@@ -299,7 +299,7 @@ class BusinessCall(Base):
             name="uq_business_calls_provider_sid",
         ),
         CheckConstraint(
-            "provider_name IN ('MOCK', 'EXOTEL')",
+            "provider_name IN ('MOCK', 'EXOTEL', 'AUTHORIZED_DEVICE_SIM')",
             name="business_calls_provider_valid",
         ),
         CheckConstraint(
@@ -383,7 +383,7 @@ class CallStatusEvent(Base):
             name="uq_call_status_events_call_event_key",
         ),
         CheckConstraint(
-            "event_source IN ('INITIATE_RESPONSE', 'WEBHOOK', 'PROVIDER_SYNC', 'MOCK_SIMULATION')",
+            "event_source IN ('INITIATE_RESPONSE', 'WEBHOOK', 'PROVIDER_SYNC', 'MOCK_SIMULATION', 'DEVICE_CLIENT_REPORT')",
             name="call_status_events_source_valid",
         ),
         Index(
@@ -479,11 +479,11 @@ class CallRecording(Base):
             name="call_recordings_status_valid",
         ),
         CheckConstraint(
-            "transcription_status IN ('PENDING_PHASE_6', 'NOT_APPLICABLE')",
+            "transcription_status IN ('PENDING_PHASE_6', 'NOT_APPLICABLE', 'QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED')",
             name="call_recordings_transcription_status_valid",
         ),
         CheckConstraint(
-            "ai_analysis_status IN ('PENDING_PHASE_6', 'NOT_APPLICABLE')",
+            "ai_analysis_status IN ('PENDING_PHASE_6', 'NOT_APPLICABLE', 'QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED')",
             name="call_recordings_ai_status_valid",
         ),
         Index("ix_call_recordings_company_status", "company_id", "status"),

@@ -10,6 +10,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:mobile_app/core/models/auth_models.dart';
 import 'package:mobile_app/core/network/api_client.dart';
+import 'package:mobile_app/core/services/native_call_recorder_service.dart';
+import 'package:mobile_app/core/services/recording_upload_queue_service.dart';
 import 'package:mobile_app/core/storage/secure_session_storage.dart';
 import 'package:mobile_app/features/auth/auth_controller.dart';
 import 'package:mobile_app/features/calling/presentation/admin_audio_player_card.dart';
@@ -2016,4 +2018,565 @@ void main() {
       expect(find.text('Local AI Stack: HEALTHY'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Step 1 Salesperson AUTHORIZED_DEVICE_SIM blocks unready recorder cleanly with no technical jargon',
+    (WidgetTester tester) async {
+      final storage = InMemorySessionStorage();
+      await storage.writeTokens(
+        const AuthTokens(accessToken: 'acc-sales', refreshToken: 'ref-sales'),
+      );
+
+      final fakeBridge = _FakeNativeRecorderBridge(
+        readiness: const DeviceRecorderReadiness(
+          ready: false,
+          statusCode: 'SHIZUKU_NOT_RUNNING',
+          userMessage: 'Recorder Setup Required',
+          diagnosticDetail:
+              'Shizuku service stopped after restart (debug detail only).',
+        ),
+      );
+      NativeCallRecorderService.overrideForTesting(fakeBridge);
+      RecordingUploadQueueService.overrideForTesting(
+        store: _InMemoryQueueStore(),
+        fileReader: (_) async => Uint8List.fromList([1, 2, 3, 4]),
+      );
+      addTearDown(() {
+        NativeCallRecorderService.resetForTesting();
+        RecordingUploadQueueService.resetForTesting();
+      });
+
+      var callInitiated = false;
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/calling/eligibility') {
+          return http.Response(
+            jsonEncode({
+              'eligible': true,
+              'network_authorized': true,
+              'verified_client_ip': '192.168.1.10',
+              'matched_network_label': 'Office Wi-Fi',
+              'forwarded_header_ignored': true,
+              'employee_phone_configured': true,
+              'customer_eligible': true,
+              'provider_name': 'AUTHORIZED_DEVICE_SIM',
+              'is_simulation_mode': false,
+              'device_sim_recording_mode': true,
+              'allows_in_app_sim_calling': true,
+              'calling_enabled': true,
+              'recording_notice_required': true,
+              'recording_notice_text': 'Authorized SIM business call recorded.',
+              'consent_notice_mode': 'DEVICE_IN_CALL_DISCLOSURE',
+              'network_scope_note': 'Verified office Wi-Fi.',
+              'reasons': <String>[],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/customers') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'cust-sim-1',
+                  'company_id': 'comp-1',
+                  'assigned_employee_id': 'u-sales',
+                  'full_name': 'Rohan Kulkarni',
+                  'primary_phone': '+919820012399',
+                  'contact_consent': true,
+                  'status': 'ACTIVE',
+                },
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 100,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/leads') {
+          return http.Response(
+            jsonEncode({'items': <dynamic>[], 'total': 0, 'page': 1, 'page_size': 100}),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/calls' && request.method == 'POST') {
+          callInitiated = true;
+          return http.Response('{}', 201);
+        }
+        return http.Response('{}', 200);
+      });
+
+      final apiClient = ApiClient(
+        storage: storage,
+        httpClient: mockClient,
+        baseUrl: 'http://10.0.2.2:8000',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: SalespersonCallingHubScreen(api: apiClient))),
+      );
+      await tester.pumpAndSettle();
+
+      // Shows simple user-friendly message without Shizuku internals
+      expect(find.text('Recorder Setup Required'), findsOneWidget);
+      expect(find.textContaining('Shizuku'), findsNothing);
+
+      // Tapping Call Customer blocks initiation cleanly
+      await tester.tap(find.text('Call Customer').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Recorder Setup Required'), findsWidgets);
+      expect(find.textContaining('Shizuku'), findsNothing);
+      expect(callInitiated, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Step 1 AUTHORIZED_DEVICE_SIM dials, records, queues offline upload failure and retries to Recording Submitted',
+    (WidgetTester tester) async {
+      final storage = InMemorySessionStorage();
+      await storage.writeTokens(
+        const AuthTokens(accessToken: 'acc-sales', refreshToken: 'ref-sales'),
+      );
+
+      final fakeBridge = _FakeNativeRecorderBridge(
+        readiness: const DeviceRecorderReadiness(
+          ready: true,
+          statusCode: 'READY',
+          userMessage: 'Ready to Call',
+          diagnosticDetail: 'Shizuku UID 2000 ready.',
+          shizukuInstalled: true,
+          shizukuRunning: true,
+          shizukuPermissionGranted: true,
+          userServiceBound: true,
+          shellUid: 2000,
+        ),
+      );
+      NativeCallRecorderService.overrideForTesting(fakeBridge);
+      RecordingUploadQueueService.overrideForTesting(
+        store: _InMemoryQueueStore(),
+        fileReader: (_) async => Uint8List.fromList([82, 73, 70, 70, 1, 2, 3, 4]),
+      );
+      addTearDown(() {
+        NativeCallRecorderService.resetForTesting();
+        RecordingUploadQueueService.resetForTesting();
+      });
+
+      var failNextUpload = true;
+      bool? sentRecorderReady;
+      var callStatus = 'INITIATED';
+      var recordingStatus = 'PENDING';
+
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/calling/eligibility') {
+          return http.Response(
+            jsonEncode({
+              'eligible': true,
+              'network_authorized': true,
+              'verified_client_ip': '192.168.1.10',
+              'matched_network_label': 'Office Wi-Fi',
+              'forwarded_header_ignored': true,
+              'employee_phone_configured': true,
+              'customer_eligible': true,
+              'provider_name': 'AUTHORIZED_DEVICE_SIM',
+              'is_simulation_mode': false,
+              'device_sim_recording_mode': true,
+              'allows_in_app_sim_calling': true,
+              'calling_enabled': true,
+              'recording_notice_required': true,
+              'recording_notice_text': 'Authorized SIM business call recorded.',
+              'consent_notice_mode': 'DEVICE_IN_CALL_DISCLOSURE',
+              'network_scope_note': 'Verified office Wi-Fi.',
+              'reasons': <String>[],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/customers') {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': 'cust-sim-2',
+                  'company_id': 'comp-1',
+                  'assigned_employee_id': 'u-sales',
+                  'full_name': 'Neha Joshi',
+                  'primary_phone': '+919820055566',
+                  'contact_consent': true,
+                  'status': 'ACTIVE',
+                },
+              ],
+              'total': 1,
+              'page': 1,
+              'page_size': 100,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/leads') {
+          return http.Response(
+            jsonEncode({'items': <dynamic>[], 'total': 0, 'page': 1, 'page_size': 100}),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/calls' && request.method == 'POST') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          sentRecorderReady = body['recorder_ready'] as bool?;
+          return http.Response(
+            jsonEncode({
+              'id': 'call-sim-2',
+              'company_id': 'comp-1',
+              'employee_id': 'u-sales',
+              'customer_id': 'cust-sim-2',
+              'customer_name': 'Neha Joshi',
+              'provider_name': 'AUTHORIZED_DEVICE_SIM',
+              'is_simulated': false,
+              'from_number_masked': '+91****2345',
+              'to_number_masked': '+91****5566',
+              'status': callStatus,
+              'recording_status': recordingStatus,
+              'consent_notice_status': 'IN_APP_ACKNOWLEDGED',
+              'network_verification_status': 'VERIFIED_OFFICE_IP',
+              'deduplicated': false,
+              'initiated_at': '2026-12-09T10:00:00Z',
+              'events': <dynamic>[],
+            }),
+            201,
+          );
+        }
+        if (path == '/api/v1/calling/calls/call-sim-2/device-state' &&
+            request.method == 'POST') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          callStatus = (body['status'] as String?) ?? callStatus;
+          return http.Response(
+            jsonEncode({
+              'id': 'call-sim-2',
+              'company_id': 'comp-1',
+              'employee_id': 'u-sales',
+              'customer_id': 'cust-sim-2',
+              'customer_name': 'Neha Joshi',
+              'provider_name': 'AUTHORIZED_DEVICE_SIM',
+              'is_simulated': false,
+              'from_number_masked': '+91****2345',
+              'to_number_masked': '+91****5566',
+              'status': callStatus,
+              'recording_status': recordingStatus,
+              'consent_notice_status': 'IN_APP_ACKNOWLEDGED',
+              'network_verification_status': 'VERIFIED_OFFICE_IP',
+              'deduplicated': false,
+              'initiated_at': '2026-12-09T10:00:00Z',
+              'events': <dynamic>[],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/calls/call-sim-2' &&
+            request.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'id': 'call-sim-2',
+              'company_id': 'comp-1',
+              'employee_id': 'u-sales',
+              'customer_id': 'cust-sim-2',
+              'customer_name': 'Neha Joshi',
+              'provider_name': 'AUTHORIZED_DEVICE_SIM',
+              'is_simulated': false,
+              'from_number_masked': '+91****2345',
+              'to_number_masked': '+91****5566',
+              'status': callStatus,
+              'recording_status': recordingStatus,
+              'consent_notice_status': 'IN_APP_ACKNOWLEDGED',
+              'network_verification_status': 'VERIFIED_OFFICE_IP',
+              'deduplicated': false,
+              'initiated_at': '2026-12-09T10:00:00Z',
+              'events': <dynamic>[],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/calls/call-sim-2/device-recording' &&
+            request.method == 'POST') {
+          if (failNextUpload) {
+            return http.Response(
+              jsonEncode({'detail': 'Temporary network interruption'}),
+              503,
+            );
+          }
+          recordingStatus = 'STORED';
+          return http.Response(
+            jsonEncode({
+              'call_id': 'call-sim-2',
+              'recording_id': 'rec-2',
+              'audio_recording_id': 'aud-2',
+              'pipeline_run_id': 'run-2',
+              'deduplicated': false,
+              'recording_status': 'STORED',
+              'pipeline_status': 'QUEUED',
+              'sha256_checksum': 'abc123',
+              'message': 'Recording stored.',
+            }),
+            201,
+          );
+        }
+        return http.Response('{}', 200);
+      });
+
+      final apiClient = ApiClient(
+        storage: storage,
+        httpClient: mockClient,
+        baseUrl: 'http://10.0.2.2:8000',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: SalespersonCallingHubScreen(api: apiClient))),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ready to Call'), findsAtLeastNWidgets(1));
+
+      await tester.tap(find.text('Call Customer').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Authorized Business SIM Call'), findsOneWidget);
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pump();
+      await tester.tap(find.text('Call Customer').last);
+      await tester.pumpAndSettle();
+
+      expect(sentRecorderReady, isTrue);
+      expect(fakeBridge.dialedCallId, 'call-sim-2');
+      expect(fakeBridge.dialedPhone, '+919820055566');
+
+      // Native call goes OFFHOOK -> Recording in Progress indicator visible
+      fakeBridge.emitCallState(
+        const DeviceCallLifecycleEvent(
+          businessCallId: 'call-sim-2',
+          status: 'IN_PROGRESS',
+          recordingActive: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Recording in Progress'), findsAtLeastNWidgets(1));
+
+      // Native call ends offline -> queued Upload Failed — Retry shown
+      fakeBridge.emitCaptured(
+        const CapturedRecordingEvent(
+          businessCallId: 'call-sim-2',
+          filePath: '/data/user/0/com.buildguardai.mobile_app/files/pending_business_calls/call-sim-2.wav',
+          sha256Checksum: 'abc123',
+          sizeBytes: 32044,
+          durationSeconds: 4,
+          callEndedStatus: 'COMPLETED',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Upload Failed — Retry'), findsOneWidget);
+
+      // Network recovers; Retry Upload succeeds & cleans up local recording
+      failNextUpload = false;
+      await tester.tap(find.text('Retry Upload'));
+      await tester.pumpAndSettle();
+      expect(find.text('Recording Submitted'), findsOneWidget);
+      expect(
+        fakeBridge.deletedPaths,
+        contains('/data/user/0/com.buildguardai.mobile_app/files/pending_business_calls/call-sim-2.wav'),
+      );
+    },
+  );
+
+  testWidgets(
+    'Step 1 Admin Calling Settings exposes AUTHORIZED_DEVICE_SIM mode and technical Shizuku diagnostics',
+    (WidgetTester tester) async {
+      final storage = InMemorySessionStorage();
+      await storage.writeTokens(
+        const AuthTokens(accessToken: 'acc-admin', refreshToken: 'ref-admin'),
+      );
+
+      final fakeBridge = _FakeNativeRecorderBridge(
+        readiness: const DeviceRecorderReadiness(
+          ready: true,
+          statusCode: 'READY',
+          userMessage: 'Ready to Call',
+          diagnosticDetail: 'Shizuku UID 2000 active on OPPO CPH2127.',
+          shizukuInstalled: true,
+          shizukuRunning: true,
+          shizukuPermissionGranted: true,
+          userServiceBound: true,
+          shellUid: 2000,
+          recordAudioGranted: true,
+          readPhoneStateGranted: true,
+          androidSdkInt: 31,
+          deviceModel: 'OPPO CPH2127',
+        ),
+      );
+      NativeCallRecorderService.overrideForTesting(fakeBridge);
+      addTearDown(NativeCallRecorderService.resetForTesting);
+
+      final mockClient = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v1/calling/summary') {
+          return http.Response(
+            jsonEncode({
+              'total_calls': 0,
+              'completed_calls': 0,
+              'simulated_calls': 0,
+              'recorded_calls': 0,
+              'failed_or_missed_calls': 0,
+              'average_duration_seconds': 0.0,
+              'by_employee': <dynamic>[],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/calls') {
+          return http.Response(
+            jsonEncode({'items': <dynamic>[], 'total': 0, 'page': 1, 'page_size': 50}),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/config') {
+          return http.Response(
+            jsonEncode({
+              'company_id': 'comp-1',
+              'provider_name': 'AUTHORIZED_DEVICE_SIM',
+              'is_enabled': true,
+              'is_simulation_mode': false,
+              'device_sim_recording_mode': true,
+              'kyc_verified': true,
+              'exotel_subdomain': 'api.in.exotel.com',
+              'recording_enabled': true,
+              'recording_channels': 'single',
+              'recording_notice_mode': 'DEVICE_IN_CALL_DISCLOSURE',
+              'recording_notice_text': 'Authorized SIM business call recorded.',
+              'retention_days': 90,
+              'exotel_credentials_configured': false,
+              'exotel_caller_id_configured': false,
+              'webhook_security_configured': false,
+              'provider_disclosure_configured': true,
+              'exotel_ready_for_production': false,
+              'blocking_reasons': <String>[],
+              'provider_notice_limitations': <String>[],
+              'employee_phone_readiness': <dynamic>[],
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/calling/networks') {
+          return http.Response(
+            jsonEncode({
+              'items': <dynamic>[],
+              'your_detected_ip': '192.168.1.5',
+              'your_network_authorized': true,
+              'forwarded_header_ignored': true,
+            }),
+            200,
+          );
+        }
+        if (path == '/api/v1/employees') {
+          return http.Response(jsonEncode(<dynamic>[]), 200);
+        }
+        return http.Response('{}', 200);
+      });
+
+      final apiClient = ApiClient(
+        storage: storage,
+        httpClient: mockClient,
+        baseUrl: 'http://10.0.2.2:8000',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: AdminCallingSettingsScreen(api: apiClient))),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Admin Device Recorder Diagnostics'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Admin Device Recorder Diagnostics'), findsOneWidget);
+      expect(find.text('Shizuku Active'), findsOneWidget);
+      expect(
+        find.text('Device: OPPO CPH2127 (Android SDK 31)'),
+        findsOneWidget,
+      );
+    },
+  );
+}
+
+class _InMemoryQueueStore implements QueueKeyValueStore {
+  final Map<String, String> _map = {};
+
+  @override
+  Future<String?> read(String key) async => _map[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    _map[key] = value;
+  }
+}
+
+class _FakeNativeRecorderBridge implements NativeRecorderBridge {
+  _FakeNativeRecorderBridge({required this.readiness});
+
+  DeviceRecorderReadiness readiness;
+  String? dialedCallId;
+  String? dialedPhone;
+  final List<String> deletedPaths = [];
+
+  final _readinessCtrl = StreamController<DeviceRecorderReadiness>.broadcast();
+  final _callStateCtrl = StreamController<DeviceCallLifecycleEvent>.broadcast();
+  final _capturedCtrl = StreamController<CapturedRecordingEvent>.broadcast();
+  final _failedCtrl = StreamController<CaptureFailedEvent>.broadcast();
+
+  void emitCallState(DeviceCallLifecycleEvent event) =>
+      _callStateCtrl.add(event);
+  void emitCaptured(CapturedRecordingEvent event) => _capturedCtrl.add(event);
+
+  @override
+  Stream<DeviceRecorderReadiness> get readinessStream => _readinessCtrl.stream;
+  @override
+  Stream<DeviceCallLifecycleEvent> get callStateStream => _callStateCtrl.stream;
+  @override
+  Stream<CapturedRecordingEvent> get capturedStream => _capturedCtrl.stream;
+  @override
+  Stream<CaptureFailedEvent> get failedStream => _failedCtrl.stream;
+
+  @override
+  Future<DeviceRecorderReadiness> checkReadiness({bool attemptBind = true}) async =>
+      readiness;
+
+  @override
+  Future<DeviceRecorderReadiness> requestPermissions() async => readiness;
+
+  @override
+  Future<bool> openShizukuApp() async => true;
+
+  @override
+  Future<DialLaunchResult> armAndDialBusinessCall({
+    required String businessCallId,
+    required String phoneNumber,
+    required String customerLabel,
+  }) async {
+    dialedCallId = businessCallId;
+    dialedPhone = phoneNumber;
+    return const DialLaunchResult(
+      started: true,
+      statusCode: 'ARMED_AND_DIALING',
+      dialMethod: 'ACTION_CALL',
+    );
+  }
+
+  @override
+  Future<bool> cancelArmedSession({String? businessCallId}) async => true;
+
+  @override
+  Future<bool> deleteLocalRecording(String filePath) async {
+    deletedPaths.add(filePath);
+    return true;
+  }
 }

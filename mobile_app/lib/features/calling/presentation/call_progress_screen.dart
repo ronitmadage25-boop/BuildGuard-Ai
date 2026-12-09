@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/calling_models.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/native_call_recorder_service.dart';
+import '../../../core/services/recording_upload_queue_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/app_widgets.dart';
@@ -14,12 +16,14 @@ class CallProgressScreen extends StatefulWidget {
     required this.api,
     required this.initialCall,
     required this.customerName,
+    this.customerPhone,
     this.onRetryCall,
   });
 
   final ApiClient api;
   final BusinessCallItem initialCall;
   final String customerName;
+  final String? customerPhone;
   final VoidCallback? onRetryCall;
 
   @override
@@ -30,9 +34,15 @@ class _CallProgressScreenState extends State<CallProgressScreen>
     with WidgetsBindingObserver {
   late BusinessCallItem _call;
   Timer? _pollTimer;
+  StreamSubscription<DeviceCallLifecycleEvent>? _deviceCallSub;
+  StreamSubscription<CapturedRecordingEvent>? _capturedSub;
+  StreamSubscription<CaptureFailedEvent>? _failedSub;
   bool _refreshing = false;
   bool _syncing = false;
+  bool _deviceRecordingActive = false;
   String? _error;
+
+  bool get _isDeviceSim => _call.providerName == 'AUTHORIZED_DEVICE_SIM';
 
   @override
   void initState() {
@@ -40,13 +50,92 @@ class _CallProgressScreenState extends State<CallProgressScreen>
     _call = widget.initialCall;
     WidgetsBinding.instance.addObserver(this);
     _startPollingIfActive();
+    if (_isDeviceSim) {
+      RecordingUploadQueueService.instance.bindApiClient(widget.api);
+      _listenNativeRecorderStreams();
+    }
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _deviceCallSub?.cancel();
+    _capturedSub?.cancel();
+    _failedSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _listenNativeRecorderStreams() {
+    final svc = NativeCallRecorderService.instance;
+    _deviceCallSub = svc.callStateStream.listen((ev) async {
+      if (ev.businessCallId != _call.id) return;
+      if (mounted) {
+        setState(() => _deviceRecordingActive = ev.recordingActive);
+      }
+      try {
+        final updated = await widget.api.reportDeviceCallState(
+          callId: _call.id,
+          status: ev.status,
+        );
+        if (mounted) {
+          setState(() => _call = updated);
+        }
+      } catch (_) {
+        // Non-fatal; periodic refresh / end-state will reconcile
+      }
+    });
+
+    _capturedSub = svc.capturedStream.listen((ev) async {
+      if (ev.businessCallId != _call.id) return;
+      if (mounted) {
+        setState(() => _deviceRecordingActive = false);
+      }
+      try {
+        final updated = await widget.api.reportDeviceCallState(
+          callId: _call.id,
+          status: ev.callEndedStatus == 'CANCELED' ? 'CANCELED' : 'COMPLETED',
+          durationSeconds: ev.durationSeconds,
+        );
+        if (mounted) {
+          setState(() => _call = updated);
+        }
+      } catch (_) {
+        // Proceed directly to queued upload
+      }
+      await RecordingUploadQueueService.instance.enqueueAndUpload(
+        api: widget.api,
+        event: ev,
+        customerName: widget.customerName,
+      );
+      if (mounted) {
+        await _refreshCall(silent: true);
+      }
+    });
+
+    _failedSub = svc.failedStream.listen((ev) async {
+      if (ev.businessCallId != _call.id) return;
+      if (mounted) {
+        setState(() {
+          _deviceRecordingActive = false;
+          _error = ev.message;
+        });
+      }
+      try {
+        final status = ev.callEndedStatus == 'CANCELED' ? 'CANCELED' : 'FAILED';
+        final updated = await widget.api.reportDeviceCallState(
+          callId: _call.id,
+          status: status,
+          durationSeconds: ev.durationSeconds > 0 ? ev.durationSeconds : null,
+          failureReason: ev.message,
+        );
+        if (mounted) {
+          setState(() => _call = updated);
+        }
+      } catch (_) {
+        // Ignore report error when offline
+      }
+    });
   }
 
   @override
@@ -143,13 +232,21 @@ class _CallProgressScreenState extends State<CallProgressScreen>
         ? formatCallProgressLabel(_call.status)
         : 'Call completion';
 
-    final steps = [
-      ('Initiating call', 'Submitting Click-to-Call request to backend'),
-      ('Waiting for salesperson pickup', 'Provider dials your registered phone first'),
-      ('Connecting customer', 'Bridging customer mobile after pickup'),
-      ('Connected', 'Cellular PSTN conversation active'),
-      (terminalLabel, 'Final status and recording synchronization'),
-    ];
+    final steps = _isDeviceSim
+        ? [
+            ('Ready to Call', 'Verified office network & authorized recorder'),
+            ('Dialing Customer', 'Phone dialer opens your SIM line'),
+            ('Connecting Customer', 'SIM call connecting to customer'),
+            ('Recording in Progress', 'Capturing authorized business conversation'),
+            (terminalLabel, 'Uploading recording for AI review'),
+          ]
+        : [
+            ('Initiating call', 'Submitting Click-to-Call request to backend'),
+            ('Waiting for salesperson pickup', 'Provider dials your registered phone first'),
+            ('Connecting customer', 'Bridging customer mobile after pickup'),
+            ('Connected', 'Cellular PSTN conversation active'),
+            (terminalLabel, 'Final status and recording synchronization'),
+          ];
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -169,6 +266,61 @@ class _CallProgressScreenState extends State<CallProgressScreen>
                 ),
                 const SizedBox(height: 12),
               ],
+              if (_isDeviceSim && _deviceRecordingActive) ...[
+                const AppBanner(
+                  tone: BannerTone.warning,
+                  title: 'Recording in Progress',
+                  message:
+                      'BuildGuard AI is actively recording this authorized business conversation.',
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (_isDeviceSim)
+                ValueListenableBuilder<Map<String, PendingRecordingUpload>>(
+                  valueListenable:
+                      RecordingUploadQueueService.instance.itemsNotifier,
+                  builder: (context, queueMap, _) {
+                    final item = queueMap[_call.id];
+                    if (item == null) {
+                      return const SizedBox.shrink();
+                    }
+                    final tone = switch (item.stage) {
+                      RecordingUploadStage.submitted => BannerTone.success,
+                      RecordingUploadStage.failed => BannerTone.error,
+                      _ => BannerTone.info,
+                    };
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: AppBanner(
+                        tone: tone,
+                        title: item.userStatusLabel,
+                        message: switch (item.stage) {
+                          RecordingUploadStage.pending =>
+                            'Call ended. Recording is queued safely and will upload automatically.',
+                          RecordingUploadStage.uploading =>
+                            'Uploading verified business call recording securely...',
+                          RecordingUploadStage.submitted =>
+                            'Recording submitted safely for administrator & AI review.',
+                          RecordingUploadStage.failed =>
+                            item.lastError ??
+                                'Upload paused due to network issue. Tap Retry below.',
+                        },
+                        action: item.stage == RecordingUploadStage.failed ||
+                                item.stage == RecordingUploadStage.pending
+                            ? TextButton(
+                                onPressed: () => RecordingUploadQueueService
+                                    .instance
+                                    .uploadCall(
+                                  api: widget.api,
+                                  businessCallId: _call.id,
+                                ),
+                                child: const Text('Retry Upload'),
+                              )
+                            : null,
+                      ),
+                    );
+                  },
+                ),
               if (_error != null) ...[
                 AppBanner(tone: BannerTone.error, message: _error!),
                 const SizedBox(height: 12),
@@ -307,12 +459,28 @@ class _CallProgressScreenState extends State<CallProgressScreen>
                 ),
                 const SizedBox(height: 12),
               ],
-              AppBanner(
-                tone: BannerTone.info,
-                title: 'Native Cellular Call Handling',
-                message:
-                    'Answer the incoming bridged cellular call on your phone. Audio, mute, speaker, and hang-up controls remain in your native Phone application while this screen tracks backend status.',
-              ),
+              if (_call.isSimulated) ...[
+                AppBanner(
+                  tone: BannerTone.info,
+                  title: 'Native Cellular Call Handling',
+                  message:
+                      'Answer the incoming bridged cellular call on your phone. Audio, mute, speaker, and hang-up controls remain in your native Phone application while this screen tracks backend status.',
+                ),
+              ] else if (_isDeviceSim) ...[
+                AppBanner(
+                  tone: BannerTone.info,
+                  title: 'Authorized Business SIM Call',
+                  message:
+                      'Speak normally on your SIM phone call. Audio is captured during this call only, indicated in your status bar, and uploaded automatically when the call ends.',
+                ),
+              ] else ...[
+                const AppBanner(
+                  tone: BannerTone.info,
+                  title: 'Native Cellular Call Handling',
+                  message:
+                      'Answer the incoming bridged cellular call on your phone. Audio, mute, speaker, and hang-up controls remain in your native Phone application while this screen tracks backend status.',
+                ),
+              ],
               const SizedBox(height: 14),
               AppCard(
                 child: Column(
@@ -446,15 +614,26 @@ class _CallProgressScreenState extends State<CallProgressScreen>
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: _syncing ? null : _syncFromProvider,
-                      icon: const Icon(Icons.sync, size: 18),
-                      label: Text(
-                        _call.isSimulated && !_call.isTerminal
-                            ? (_syncing ? 'Simulating...' : 'Complete (Mock)')
-                            : (_syncing ? 'Syncing...' : 'Sync Status'),
-                      ),
-                    ),
+                    child: _isDeviceSim && !_call.isTerminal
+                        ? OutlinedButton.icon(
+                            onPressed: () async {
+                              await NativeCallRecorderService.instance
+                                  .cancelArmedSession(
+                                businessCallId: _call.id,
+                              );
+                            },
+                            icon: const Icon(Icons.close, size: 18),
+                            label: const Text('Cancel Capture'),
+                          )
+                        : ElevatedButton.icon(
+                            onPressed: _syncing ? null : _syncFromProvider,
+                            icon: const Icon(Icons.sync, size: 18),
+                            label: Text(
+                              _call.isSimulated && !_call.isTerminal
+                                  ? (_syncing ? 'Simulating...' : 'Complete (Mock)')
+                                  : (_syncing ? 'Syncing...' : 'Sync Status'),
+                            ),
+                          ),
                   ),
                 ],
               ),

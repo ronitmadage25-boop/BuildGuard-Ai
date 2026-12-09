@@ -103,6 +103,7 @@ class TelephonyConfigItem {
     required this.providerName,
     required this.isEnabled,
     required this.isSimulationMode,
+    this.deviceSimRecordingMode = false,
     required this.kycVerified,
     this.callerIdNumber,
     required this.exotelSubdomain,
@@ -127,6 +128,7 @@ class TelephonyConfigItem {
   final String providerName;
   final bool isEnabled;
   final bool isSimulationMode;
+  final bool deviceSimRecordingMode;
   final bool kycVerified;
   final String? callerIdNumber;
   final String exotelSubdomain;
@@ -154,6 +156,9 @@ class TelephonyConfigItem {
       providerName: (json['provider_name'] as String?) ?? 'MOCK',
       isEnabled: json['is_enabled'] as bool? ?? true,
       isSimulationMode: json['is_simulation_mode'] as bool? ?? true,
+      deviceSimRecordingMode:
+          json['device_sim_recording_mode'] as bool? ??
+              ((json['provider_name'] as String?) == 'AUTHORIZED_DEVICE_SIM'),
       kycVerified: json['kyc_verified'] as bool? ?? false,
       callerIdNumber: json['caller_id_number'] as String?,
       exotelSubdomain:
@@ -205,6 +210,8 @@ class CallingEligibilityResult {
     this.customerEligible,
     required this.providerName,
     required this.isSimulationMode,
+    this.deviceSimRecordingMode = false,
+    this.allowsInAppSimCalling = false,
     required this.callingEnabled,
     required this.recordingNoticeRequired,
     required this.recordingNoticeText,
@@ -222,6 +229,8 @@ class CallingEligibilityResult {
   final bool? customerEligible;
   final String providerName;
   final bool isSimulationMode;
+  final bool deviceSimRecordingMode;
+  final bool allowsInAppSimCalling;
   final bool callingEnabled;
   final bool recordingNoticeRequired;
   final String recordingNoticeText;
@@ -241,6 +250,12 @@ class CallingEligibilityResult {
       customerEligible: json['customer_eligible'] as bool?,
       providerName: (json['provider_name'] as String?) ?? 'MOCK',
       isSimulationMode: json['is_simulation_mode'] as bool? ?? true,
+      deviceSimRecordingMode:
+          json['device_sim_recording_mode'] as bool? ??
+              ((json['provider_name'] as String?) == 'AUTHORIZED_DEVICE_SIM'),
+      allowsInAppSimCalling: json['allows_in_app_sim_calling'] as bool? ??
+          ((json['calling_enabled'] as bool? ?? false) &&
+              (json['provider_name'] as String?) == 'AUTHORIZED_DEVICE_SIM'),
       callingEnabled: json['calling_enabled'] as bool? ?? false,
       recordingNoticeRequired:
           json['recording_notice_required'] as bool? ?? true,
@@ -251,6 +266,50 @@ class CallingEligibilityResult {
       reasons: (json['reasons'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
           .toList(),
+    );
+  }
+}
+
+class DeviceRecordingUploadResult {
+  const DeviceRecordingUploadResult({
+    required this.callId,
+    required this.recordingId,
+    this.audioRecordingId,
+    this.pipelineRunId,
+    required this.deduplicated,
+    required this.recordingStatus,
+    this.pipelineStatus,
+    required this.sha256Checksum,
+    this.durationSeconds,
+    this.sizeBytes,
+    required this.message,
+  });
+
+  final String callId;
+  final String recordingId;
+  final String? audioRecordingId;
+  final String? pipelineRunId;
+  final bool deduplicated;
+  final String recordingStatus;
+  final String? pipelineStatus;
+  final String sha256Checksum;
+  final double? durationSeconds;
+  final int? sizeBytes;
+  final String message;
+
+  factory DeviceRecordingUploadResult.fromJson(Map<String, dynamic> json) {
+    return DeviceRecordingUploadResult(
+      callId: json['call_id'] as String,
+      recordingId: json['recording_id'] as String,
+      audioRecordingId: json['audio_recording_id'] as String?,
+      pipelineRunId: json['pipeline_run_id'] as String?,
+      deduplicated: json['deduplicated'] as bool? ?? false,
+      recordingStatus: (json['recording_status'] as String?) ?? 'STORED',
+      pipelineStatus: json['pipeline_status'] as String?,
+      sha256Checksum: (json['sha256_checksum'] as String?) ?? '',
+      durationSeconds: (json['duration_seconds'] as num?)?.toDouble(),
+      sizeBytes: (json['size_bytes'] as num?)?.toInt(),
+      message: (json['message'] as String?) ?? 'Recording uploaded.',
     );
   }
 }

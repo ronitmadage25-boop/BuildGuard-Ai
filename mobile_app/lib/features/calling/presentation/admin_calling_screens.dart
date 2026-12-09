@@ -4,6 +4,7 @@ import '../../../core/models/auth_models.dart';
 import '../../../core/models/calling_models.dart';
 import '../../../core/models/crm_models.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/native_call_recorder_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../shared/widgets/app_widgets.dart';
@@ -634,6 +635,7 @@ class _AdminCallingSettingsScreenState
     extends State<AdminCallingSettingsScreen> {
   OfficeNetworkListResponse? _networks;
   TelephonyConfigItem? _config;
+  DeviceRecorderReadiness? _recorderDiag;
   bool _loading = true;
   bool _savingConfig = false;
   String? _error;
@@ -672,13 +674,16 @@ class _AdminCallingSettingsScreenState
       final results = await Future.wait([
         widget.api.listOfficeNetworks(),
         widget.api.getTelephonyConfig(),
+        NativeCallRecorderService.instance.checkReadiness(attemptBind: true),
       ]);
       if (!mounted) return;
       final nets = results[0] as OfficeNetworkListResponse;
       final cfg = results[1] as TelephonyConfigItem;
+      final diag = results[2] as DeviceRecorderReadiness;
       setState(() {
         _networks = nets;
         _config = cfg;
+        _recorderDiag = diag;
         _providerName = cfg.providerName;
         _isEnabled = cfg.isEnabled;
         _kycVerified = cfg.kycVerified;
@@ -994,19 +999,42 @@ class _AdminCallingSettingsScreenState
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       initialValue: _providerName,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Provider Mode'),
                       items: const [
                         DropdownMenuItem(
                           value: 'MOCK',
-                          child: Text('MOCK (Development Simulator)'),
+                          child: Text(
+                            'MOCK (Development Simulator)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'AUTHORIZED_DEVICE_SIM',
+                          child: Text(
+                            'Authorized Device SIM (Shizuku)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                         DropdownMenuItem(
                           value: 'EXOTEL',
-                          child: Text('EXOTEL (Live PSTN)'),
+                          child: Text(
+                            'EXOTEL (Live PSTN)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                       onChanged: (v) {
-                        if (v != null) setState(() => _providerName = v);
+                        if (v != null) {
+                          setState(() {
+                            _providerName = v;
+                            if (v == 'AUTHORIZED_DEVICE_SIM' &&
+                                _noticeMode != 'DEVICE_IN_CALL_DISCLOSURE' &&
+                                _noticeMode != 'IN_APP_ONLY') {
+                              _noticeMode = 'DEVICE_IN_CALL_DISCLOSURE';
+                            }
+                          });
+                        }
                       },
                     ),
                     const SizedBox(height: 10),
@@ -1019,20 +1047,37 @@ class _AdminCallingSettingsScreenState
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
                       initialValue: _noticeMode,
+                      isExpanded: true,
                       decoration:
                           const InputDecoration(labelText: 'Recording Notice Mode'),
                       items: const [
                         DropdownMenuItem(
                           value: 'IN_APP_ONLY',
-                          child: Text('In-App Only (MOCK Only)'),
+                          child: Text(
+                            'In-App Only (MOCK / In-App)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        DropdownMenuItem(
+                          value: 'DEVICE_IN_CALL_DISCLOSURE',
+                          child: Text(
+                            'Device In-Call Disclosure (SIM)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                         DropdownMenuItem(
                           value: 'EXOTEL_FLOW_GREETING',
-                          child: Text('Exotel Flow Greeting'),
+                          child: Text(
+                            'Exotel Flow Greeting',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                         DropdownMenuItem(
                           value: 'EXOTEL_WAIT_URL',
-                          child: Text('Exotel WaitUrl Prompt'),
+                          child: Text(
+                            'Exotel WaitUrl Prompt',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                       onChanged: (v) {
@@ -1093,6 +1138,126 @@ class _AdminCallingSettingsScreenState
                       child: Text(
                         _savingConfig ? 'Saving...' : 'Save Calling Settings',
                       ),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 12),
+            if (_recorderDiag != null)
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Admin Device Recorder Diagnostics',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        AppBadge(
+                          label: _recorderDiag!.ready ? 'READY' : _recorderDiag!.statusCode,
+                          tone: _recorderDiag!.ready
+                              ? BadgeTone.success
+                              : BadgeTone.warning,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _recorderDiag!.diagnosticDetail,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.secondaryText,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        AppBadge(
+                          label: _recorderDiag!.shizukuInstalled
+                              ? 'Shizuku Installed'
+                              : 'Shizuku Missing',
+                          tone: _recorderDiag!.shizukuInstalled
+                              ? BadgeTone.success
+                              : BadgeTone.error,
+                        ),
+                        AppBadge(
+                          label: _recorderDiag!.shizukuRunning
+                              ? 'Shizuku Active'
+                              : 'Shizuku Stopped',
+                          tone: _recorderDiag!.shizukuRunning
+                              ? BadgeTone.success
+                              : BadgeTone.warning,
+                        ),
+                        AppBadge(
+                          label: _recorderDiag!.userServiceBound
+                              ? 'Shell Service Bound (UID ${_recorderDiag!.shellUid ?? 2000})'
+                              : 'Shell Unbound',
+                          tone: _recorderDiag!.userServiceBound
+                              ? BadgeTone.success
+                              : BadgeTone.warning,
+                        ),
+                        AppBadge(
+                          label: _recorderDiag!.recordAudioGranted
+                              ? 'Mic Perm OK'
+                              : 'Mic Perm Missing',
+                          tone: _recorderDiag!.recordAudioGranted
+                              ? BadgeTone.success
+                              : BadgeTone.warning,
+                        ),
+                        AppBadge(
+                          label: _recorderDiag!.readPhoneStateGranted
+                              ? 'Phone State OK'
+                              : 'Phone State Missing',
+                          tone: _recorderDiag!.readPhoneStateGranted
+                              ? BadgeTone.success
+                              : BadgeTone.warning,
+                        ),
+                      ],
+                    ),
+                    if (_recorderDiag!.deviceModel != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Device: ${_recorderDiag!.deviceModel} (Android SDK ${_recorderDiag!.androidSdkInt ?? '?'})',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.secondaryText,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () async {
+                              final next = await NativeCallRecorderService
+                                  .instance
+                                  .requestPermissions();
+                              if (!mounted) return;
+                              setState(() => _recorderDiag = next);
+                            },
+                            child: const Text('Grant / Re-check'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () async {
+                              await NativeCallRecorderService.instance
+                                  .openShizukuApp();
+                            },
+                            child: const Text('Open Shizuku'),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

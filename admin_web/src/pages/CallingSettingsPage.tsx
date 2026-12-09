@@ -641,6 +641,9 @@ export function CallingSettingsPage() {
                   onChange={(e) => setProviderName(e.target.value as ProviderMode)}
                 >
                   <option value="MOCK">MOCK (Development Simulator Only)</option>
+                  <option value="AUTHORIZED_DEVICE_SIM">
+                    AUTHORIZED_DEVICE_SIM (Authorized Device SIM + Shizuku)
+                  </option>
                   <option value="EXOTEL">EXOTEL (Live PSTN Click-to-Call)</option>
                 </Select>
 
@@ -689,7 +692,10 @@ export function CallingSettingsPage() {
                   onChange={(e) => setNoticeMode(e.target.value as NoticeMode)}
                 >
                   <option value="IN_APP_ONLY">
-                    In-App Notice Only (Allowed for MOCK Simulator Only)
+                    In-App Notice Only (MOCK Simulator / In-App Disclosure)
+                  </option>
+                  <option value="DEVICE_IN_CALL_DISCLOSURE">
+                    Device In-Call Disclosure (Authorized Device SIM)
                   </option>
                   <option value="EXOTEL_FLOW_GREETING">
                     Exotel Flow Greeting Applet (Required for Real Recorded Calls)

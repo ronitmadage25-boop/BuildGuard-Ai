@@ -477,6 +477,13 @@ class ApiClient {
     );
   }
 
+  Future<CustomerItem> getCustomer(String customerId) async {
+    final data =
+        await _authorizedRequest('GET', '/api/v1/customers/$customerId')
+            as Map<String, dynamic>;
+    return CustomerItem.fromJson(data);
+  }
+
   Future<CustomerItem> createCustomer({
     required String fullName,
     required String primaryPhone,
@@ -1101,6 +1108,8 @@ class ApiClient {
     String? propertyUnitId,
     String? idempotencyKey,
     required bool recordingNoticeAcknowledged,
+    bool? recorderReady,
+    String? deviceRecorderStatus,
   }) async {
     final data = await _authorizedRequest(
       'POST',
@@ -1111,9 +1120,110 @@ class ApiClient {
         'property_unit_id': propertyUnitId,
         'idempotency_key': idempotencyKey,
         'recording_notice_acknowledged': recordingNoticeAcknowledged,
+        'recorder_ready': ?recorderReady,
+        'device_recorder_status': ?deviceRecorderStatus,
       },
     );
     return BusinessCallItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<BusinessCallItem> reportDeviceCallState({
+    required String callId,
+    required String status,
+    int? durationSeconds,
+    int? conversationDurationSeconds,
+    String? failureReason,
+    String? clientEventKey,
+    String? deviceInfo,
+  }) async {
+    final data = await _authorizedRequest(
+      'POST',
+      '/api/v1/calling/calls/$callId/device-state',
+      body: {
+        'status': status,
+        'duration_seconds': ?durationSeconds,
+        'conversation_duration_seconds': ?conversationDurationSeconds,
+        if (failureReason != null && failureReason.trim().isNotEmpty)
+          'failure_reason': failureReason.trim(),
+        if (clientEventKey != null && clientEventKey.trim().isNotEmpty)
+          'client_event_key': clientEventKey.trim(),
+        if (deviceInfo != null && deviceInfo.trim().isNotEmpty)
+          'device_info': deviceInfo.trim(),
+      },
+    );
+    return BusinessCallItem.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<DeviceRecordingUploadResult> uploadAuthorizedDeviceCallRecording({
+    required String callId,
+    required Uint8List audioBytes,
+    required String filename,
+    required bool consentConfirmed,
+    String? sha256Checksum,
+    String? recordedAtIso,
+    bool allowRefreshRetry = true,
+  }) async {
+    final tokens = await storage.readTokens();
+    if (tokens == null) {
+      throw const ApiException(401, 'Your session expired. Sign in again.');
+    }
+    final uri = Uri.parse(
+      '$_baseUrl/api/v1/calling/calls/$callId/device-recording',
+    );
+    final req = http.MultipartRequest('POST', uri)
+      ..headers['Authorization'] = 'Bearer ${tokens.accessToken}'
+      ..fields['consent_confirmed'] = consentConfirmed ? 'true' : 'false';
+    if (sha256Checksum != null && sha256Checksum.isNotEmpty) {
+      req.fields['sha256_checksum'] = sha256Checksum;
+    }
+    if (recordedAtIso != null && recordedAtIso.isNotEmpty) {
+      req.fields['recorded_at'] = recordedAtIso;
+    }
+    req.files.add(
+      http.MultipartFile.fromBytes(
+        'audio_file',
+        audioBytes,
+        filename: filename,
+        contentType: MediaType('audio', 'wav'),
+      ),
+    );
+
+    try {
+      final streamed =
+          await _httpClient.send(req).timeout(const Duration(seconds: 60));
+      final response = await http.Response.fromStream(streamed);
+      if (response.statusCode == 401 && allowRefreshRetry) {
+        final refreshed = await refreshSessionTokens();
+        if (refreshed != null) {
+          return await uploadAuthorizedDeviceCallRecording(
+            callId: callId,
+            audioBytes: audioBytes,
+            filename: filename,
+            consentConfirmed: consentConfirmed,
+            sha256Checksum: sha256Checksum,
+            recordedAtIso: recordedAtIso,
+            allowRefreshRetry: false,
+          );
+        }
+        throw const ApiException(401, 'Your session expired. Sign in again.');
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw _buildApiException(response);
+      }
+      return DeviceRecordingUploadResult.fromJson(_decodeJsonMap(response));
+    } on TimeoutException {
+      throw const ApiException(
+        408,
+        'Upload timed out while submitting recording.',
+      );
+    } on SocketException {
+      throw const ApiException(
+        503,
+        'No network connection. Recording remains queued for retry.',
+      );
+    } on http.ClientException catch (err) {
+      throw ApiException(503, 'Upload failed: ${err.message}');
+    }
   }
 
   Future<PaginatedList<BusinessCallItem>> listMyBusinessCalls({

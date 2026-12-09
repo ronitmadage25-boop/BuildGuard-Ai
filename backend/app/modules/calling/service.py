@@ -47,6 +47,8 @@ from app.modules.calling.schemas import (
     CallingSummaryResponse,
     CallRecordingSummaryResponse,
     CallStatusEventResponse,
+    DeviceCallStateUpdateRequest,
+    DeviceRecordingUploadResponse,
     EmployeeCallingSummaryItem,
     EmployeePhoneReadinessItem,
     OfficeNetworkCreateRequest,
@@ -60,6 +62,11 @@ from app.modules.calling.schemas import (
 from app.modules.crm.models import LeadActivity
 from app.modules.crm.repository import get_customer_for_user
 from app.modules.identity.models import EmployeeProfile, Role, User
+from app.modules.transcription.audio_pipeline import (
+    probe_and_validate_audio,
+    sanitize_display_filename,
+)
+from app.modules.transcription.models import AudioRecording
 
 TERMINAL_CALL_STATUSES = {"COMPLETED", "BUSY", "NO_ANSWER", "FAILED", "CANCELED"}
 STATUS_ORDER_RANK: dict[str, int] = {
@@ -483,12 +490,14 @@ def get_telephony_config_response(
         "Direct Exotel Calls/connect bridges two PSTN numbers; simultaneous dual-party IVR disclosure before bridging requires configuring an Exotel App Bazaar Flow greeting (EXOTEL_FLOW_GREETING) or WaitUrl prompt.",
         "Exotel Trial accounts restrict outbound calls to up to 10 verified phone numbers; production calling requires Indian business KYC and a provisioned ExoPhone virtual number.",
         "Recording URL retrieval requires Exotel Basic Auth / IP allowlisting or short-lived PreSignedRecordingUrl and is proxied exclusively through authenticated backend APIs.",
+        "Authorized Device SIM mode requires one-time administrator provisioning of Shizuku + Android recording permissions on company Android phones and fails closed after device reboots until Shizuku is re-started.",
     ]
     return TelephonyConfigResponse(
         company_id=company_id,
         provider_name=cfg["provider_name"],
         is_enabled=cfg["is_enabled"],
         is_simulation_mode=cfg["provider_name"] == "MOCK",
+        device_sim_recording_mode=cfg["provider_name"] == "AUTHORIZED_DEVICE_SIM",
         kyc_verified=readiness["kyc_ok"],
         caller_id_number=cfg["caller_id_number"],
         account_sid_ref=cfg["account_sid_ref"],
@@ -669,6 +678,18 @@ def evaluate_calling_eligibility(
         and emp_phone_ok
         and (customer_eligible is not False)
     )
+    is_device_sim = cfg["provider_name"] == "AUTHORIZED_DEVICE_SIM"
+    scope_note = (
+        "Authorized Device SIM calling verifies office Wi-Fi at initiation, requires an active "
+        "on-device Shizuku recorder, records only this authorized business call, and automatically "
+        "queues the recording to BuildGuard AI."
+        if is_device_sim
+        else (
+            "Office network authorization is enforced at call initiation. An established PSTN "
+            "bridged call may remain active on the cellular network if Wi-Fi disconnects. "
+            "Standard CRM actions continue to work over mobile data."
+        )
+    )
     return CallingEligibilityResponse(
         eligible=is_eligible,
         network_authorized=matched_net is not None,
@@ -681,15 +702,13 @@ def evaluate_calling_eligibility(
         customer_eligible=customer_eligible,
         provider_name=cfg["provider_name"],
         is_simulation_mode=cfg["provider_name"] == "MOCK",
+        device_sim_recording_mode=is_device_sim,
+        allows_in_app_sim_calling=bool(cfg["is_enabled"]) and is_device_sim,
         calling_enabled=bool(cfg["is_enabled"]),
         recording_notice_required=bool(cfg["recording_enabled"]),
         recording_notice_text=cfg["recording_notice_text"],
         consent_notice_mode=cfg["recording_notice_mode"],
-        network_scope_note=(
-            "Office network authorization is enforced at call initiation. An established PSTN "
-            "bridged call may remain active on the cellular network if Wi-Fi disconnects. "
-            "Standard CRM actions continue to work over mobile data."
-        ),
+        network_scope_note=scope_note,
         reasons=reasons,
     )
 
@@ -893,6 +912,16 @@ def initiate_business_call(
                     "acknowledgement alone is not proof of customer notification."
                 ),
             )
+    elif cfg["provider_name"] == "AUTHORIZED_DEVICE_SIM":
+        if payload.recorder_ready is not True:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Authorized device call recording is not ready on this phone "
+                    f"({payload.device_recorder_status or 'RECORDER_SETUP_REQUIRED'}). "
+                    "Ask your administrator to verify Shizuku and recording permissions before calling."
+                ),
+            )
 
     # 8. Rapid active-call duplicate guard (when no idempotency_key was reused)
     active_dup = repository.find_recent_active_duplicate(
@@ -929,7 +958,7 @@ def initiate_business_call(
         from_number=emp_phone,
         to_number=cust_phone,
         caller_id_number=cfg["caller_id_number"],
-        direction="OUTBOUND_BRIDGE",
+        direction="OUTBOUND_SIM" if provider_name == "AUTHORIZED_DEVICE_SIM" else "OUTBOUND_BRIDGE",
         status="INITIATED",
         recording_status="PENDING" if cfg["recording_enabled"] else "NONE",
         consent_notice_status=consent_status,
@@ -1071,7 +1100,7 @@ def initiate_business_call(
                 actor_user_id=current_user.id,
                 activity_type="CALL_INITIATED",
                 note=(
-                    f"{'Simulated ' if call.is_simulated else ''}Click-to-Call initiated "
+                    f"{'Simulated ' if call.is_simulated else 'Authorized device SIM ' if call.provider_name == 'AUTHORIZED_DEVICE_SIM' else ''}business call initiated "
                     f"(Call ID: {call.id})"
                 ),
             )
@@ -1405,6 +1434,15 @@ def sync_call_from_provider(
     call = get_authorized_call_entity(
         db, current_user=current_user, call_id=call_id
     )
+    if call.provider_name == "AUTHORIZED_DEVICE_SIM":
+        emp_map, cust_map = repository.resolve_name_maps(
+            db, company_id=current_user.company_id, calls=[call]
+        )
+        return _to_call_response(
+            call,
+            employee_name=emp_map.get(call.employee_id),
+            customer_name=cust_map.get(call.customer_id),
+        )
     if not call.provider_call_sid:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1769,6 +1807,18 @@ def delete_recording_by_admin(
     rec.transcription_status = "NOT_APPLICABLE"
     rec.ai_analysis_status = "NOT_APPLICABLE"
     call.recording_status = "DELETED"
+    linked_ai = db.scalars(
+        select(AudioRecording).where(
+            AudioRecording.call_recording_id == rec.id,
+            AudioRecording.company_id == admin_user.company_id,
+        )
+    ).all()
+    for a_rec in linked_ai:
+        a_rec.object_key = None
+        a_rec.status = "DELETED"
+        a_rec.deleted_at = rec.deleted_at
+        a_rec.deleted_by_user_id = admin_user.id
+        a_rec.deletion_reason = rec.deletion_reason
 
     record_audit_log(
         db,
@@ -1813,6 +1863,18 @@ def purge_expired_recordings(
         rec.ai_analysis_status = "NOT_APPLICABLE"
         if rec.business_call is not None:
             rec.business_call.recording_status = "DELETED"
+        linked_ai = db.scalars(
+            select(AudioRecording).where(
+                AudioRecording.call_recording_id == rec.id,
+                AudioRecording.company_id == admin_user.company_id,
+            )
+        ).all()
+        for a_rec in linked_ai:
+            a_rec.object_key = None
+            a_rec.status = "DELETED"
+            a_rec.deleted_at = now
+            a_rec.deleted_by_user_id = admin_user.id
+            a_rec.deletion_reason = "Retention policy expired"
         purged += 1
 
     if purged > 0:
@@ -1829,3 +1891,339 @@ def purge_expired_recordings(
         )
         db.commit()
     return purged, now
+
+
+def update_device_call_state(
+    db: Session,
+    *,
+    current_user: User,
+    call_id: uuid.UUID,
+    payload: DeviceCallStateUpdateRequest,
+    settings: Settings,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> BusinessCallResponse:
+    """Update lifecycle state of an authorized native SIM BusinessCall reported by the employee app."""
+    call = get_authorized_call_entity(db, current_user=current_user, call_id=call_id)
+    if call.is_simulated or call.provider_name != "AUTHORIZED_DEVICE_SIM":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Device call lifecycle updates are only accepted for AUTHORIZED_DEVICE_SIM calls.",
+        )
+
+    status_map = {
+        "RINGING": ("RINGING", "DEVICE_SIM_RINGING"),
+        "IN_PROGRESS": ("IN_PROGRESS", "DEVICE_SIM_IN_PROGRESS"),
+        "COMPLETED": ("COMPLETED", "DEVICE_SIM_COMPLETED"),
+        "BUSY": ("BUSY", "DEVICE_SIM_BUSY"),
+        "NO_ANSWER": ("NO_ANSWER", "DEVICE_SIM_NO_ANSWER"),
+        "CANCELED": ("CANCELED", "DEVICE_SIM_CANCELED"),
+        "FAILED": ("FAILED", "DEVICE_SIM_FAILED"),
+    }
+    normalized_status, raw_status = status_map[payload.status]
+    if payload.failure_reason and normalized_status in ("FAILED", "CANCELED", "NO_ANSWER", "BUSY"):
+        call.failure_reason = payload.failure_reason.strip()[:500]
+
+    digest_src = (
+        f"device_state|{call.id}|{normalized_status}|{payload.duration_seconds or ''}|"
+        f"{payload.client_event_key or ''}|{payload.failure_reason or ''}"
+    )
+    event_key = (
+        payload.client_event_key.strip()[:120]
+        if payload.client_event_key
+        else f"dev_{hashlib.sha256(digest_src.encode('utf-8')).hexdigest()[:28]}"
+    )
+    provider = get_telephony_provider(call.provider_name, settings)
+
+    _apply_call_state_update(
+        db,
+        call=call,
+        event_key=event_key,
+        event_source="DEVICE_CLIENT_REPORT",
+        normalized_status=normalized_status,
+        raw_status=raw_status,
+        duration_seconds=payload.duration_seconds,
+        conversation_duration_seconds=(
+            payload.conversation_duration_seconds
+            if payload.conversation_duration_seconds is not None
+            else payload.duration_seconds
+        ),
+        recording_url=None,
+        sanitized_payload={
+            "status": payload.status,
+            "duration_seconds": payload.duration_seconds,
+            "failure_reason": payload.failure_reason,
+            "device_info": payload.device_info,
+        },
+        provider=provider,
+        settings=settings,
+    )
+
+    if normalized_status in ("FAILED", "CANCELED", "NO_ANSWER", "BUSY") and call.recording_status == "PENDING":
+        if call.recording is not None and call.recording.status == "PENDING":
+            call.recording.last_error = "Call ended before audio capture."
+            call.recording_status = "NONE"
+
+    record_audit_log(
+        db,
+        company_id=current_user.company_id,
+        actor_user_id=current_user.id,
+        actor_role=current_user.role.name,
+        action="DEVICE_CALL_STATE_UPDATED",
+        resource_type="business_call",
+        resource_id=str(call.id),
+        ip_address=ip_address,
+        user_agent=user_agent,
+        details={"device_status": payload.status, "normalized_status": normalized_status},
+    )
+    db.commit()
+
+    refreshed = repository.get_call_by_id(
+        db, company_id=current_user.company_id, call_id=call.id
+    )
+    assert refreshed is not None
+    emp_map, cust_map = repository.resolve_name_maps(
+        db, company_id=current_user.company_id, calls=[refreshed]
+    )
+    return _to_call_response(
+        refreshed,
+        employee_name=emp_map.get(refreshed.employee_id),
+        customer_name=cust_map.get(refreshed.customer_id),
+    )
+
+
+def upload_authorized_device_recording(
+    db: Session,
+    *,
+    current_user: User,
+    call_id: uuid.UUID,
+    settings: Settings,
+    file_bytes: bytes,
+    original_filename: str | None,
+    declared_mime: str | None,
+    consent_confirmed: bool,
+    expected_sha256: str | None = None,
+    recorded_at: datetime | None = None,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+) -> DeviceRecordingUploadResponse:
+    """Validate and securely ingest an authorized device SIM recording, then queue Phase 6.5 AI."""
+    call = get_authorized_call_entity(db, current_user=current_user, call_id=call_id)
+    if call.is_simulated or call.provider_name != "AUTHORIZED_DEVICE_SIM":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Device recording uploads are restricted to real AUTHORIZED_DEVICE_SIM business calls.",
+        )
+
+    if not consent_confirmed or call.salesperson_notice_acknowledged_at is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Recording consent confirmation and pre-call notice acknowledgement are required.",
+        )
+
+    max_size_bytes = min(
+        max(1, settings.recording_max_size_bytes),
+        max(1, settings.max_audio_upload_mb) * 1024 * 1024,
+    )
+    max_duration_seconds = float(max(1, settings.max_audio_duration_minutes) * 60)
+    probed = probe_and_validate_audio(
+        content=file_bytes,
+        original_filename=original_filename,
+        declared_mime=declared_mime,
+        max_size_bytes=max_size_bytes,
+        max_duration_seconds=max_duration_seconds,
+    )
+
+    if expected_sha256 and expected_sha256.strip().lower() != probed.sha256_checksum.lower():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Uploaded recording integrity check failed (SHA-256 mismatch).",
+        )
+
+    existing_rec = call.recording
+    if existing_rec is not None:
+        if existing_rec.status == "DELETED":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This business call recording was deleted by an administrator.",
+            )
+        if existing_rec.status == "AVAILABLE" and existing_rec.object_key:
+            if existing_rec.sha256_checksum == probed.sha256_checksum:
+                existing_ai = db.scalar(
+                    select(AudioRecording).where(
+                        AudioRecording.call_recording_id == existing_rec.id,
+                        AudioRecording.company_id == call.company_id,
+                    )
+                )
+                return DeviceRecordingUploadResponse(
+                    call_id=call.id,
+                    recording_id=existing_rec.id,
+                    audio_recording_id=existing_ai.id if existing_ai else None,
+                    pipeline_run_id=None,
+                    recording_status=call.recording_status,
+                    pipeline_status="DEDUPLICATED",
+                    deduplicated=True,
+                    sha256_checksum=probed.sha256_checksum,
+                    duration_seconds=probed.duration_seconds,
+                    size_bytes=probed.size_bytes,
+                    message="Recording already verified and stored.",
+                )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A different recording has already been submitted for this business call.",
+            )
+
+    _, cfg = _resolve_company_config(db, company_id=call.company_id, settings=settings)
+    storage = get_storage_backend(settings)
+    object_key = storage.save_bytes(
+        company_id=call.company_id,
+        category="call_recordings",
+        extension=probed.extension,
+        content=file_bytes,
+    )
+
+    now = utc_now()
+    retention_days = max(1, int(cfg.get("retention_days") or settings.recording_retention_days))
+    retention_expires = now + timedelta(days=retention_days)
+    duration_int = max(1, round(probed.duration_seconds))
+
+    try:
+        rec = existing_rec
+        if rec is None:
+            rec = CallRecording(
+                company_id=call.company_id,
+                business_call_id=call.id,
+                storage_backend=storage.backend_name,
+                recording_channels="dual" if (probed.channels or 1) >= 2 else "single",
+            )
+            db.add(rec)
+
+        rec.storage_backend = storage.backend_name
+        rec.object_key = object_key
+        rec.mime_type = probed.mime_type
+        rec.size_bytes = probed.size_bytes
+        rec.sha256_checksum = probed.sha256_checksum
+        rec.duration_seconds = duration_int
+        rec.recording_channels = "dual" if (probed.channels or 1) >= 2 else "single"
+        rec.status = "AVAILABLE"
+        rec.last_error = None
+        rec.retention_expires_at = retention_expires
+        rec.transcription_status = "QUEUED" if settings.ai_pipeline_enabled else "PENDING_PHASE_6"
+        rec.ai_analysis_status = "QUEUED" if settings.ai_pipeline_enabled else "PENDING_PHASE_6"
+        db.flush()
+
+        call.recording_status = "STORED"
+        if call.status not in TERMINAL_CALL_STATUSES:
+            call.status = "COMPLETED"
+            call.provider_status_raw = "DEVICE_SIM_RECORDING_UPLOADED"
+            if call.ended_at is None:
+                call.ended_at = now
+        if call.duration_seconds is None or duration_int > call.duration_seconds:
+            call.duration_seconds = duration_int
+        if call.conversation_duration_seconds is None or duration_int > call.conversation_duration_seconds:
+            call.conversation_duration_seconds = duration_int
+
+        emp_map, cust_map = repository.resolve_name_maps(
+            db, company_id=call.company_id, calls=[call]
+        )
+        cust_label = cust_map.get(call.customer_id) or mask_phone_number(call.to_number)
+        emp_label = emp_map.get(call.employee_id)
+        title_parts = [f"SIM Call - {cust_label}"]
+        if emp_label:
+            title_parts.append(emp_label)
+
+        audio_rec = AudioRecording(
+            company_id=call.company_id,
+            uploaded_by_user_id=current_user.id,
+            customer_id=call.customer_id,
+            employee_id=call.employee_id,
+            business_call_id=call.id,
+            call_recording_id=rec.id,
+            title=" | ".join(title_parts)[:200],
+            source_type="AUTHORIZED_DEVICE_RECORDING",
+            notes=f"Authorized device SIM recording captured during business call {call.id}.",
+            recorded_at=recorded_at or call.initiated_at,
+            consent_confirmed=True,
+            consent_confirmed_by_user_id=current_user.id,
+            consent_confirmed_at=now,
+            original_filename=sanitize_display_filename(original_filename),
+            storage_backend=storage.backend_name,
+            object_key=object_key,
+            mime_type=probed.mime_type,
+            size_bytes=probed.size_bytes,
+            sha256_checksum=probed.sha256_checksum,
+            duration_seconds=probed.duration_seconds,
+            sample_rate=probed.sample_rate,
+            channels=probed.channels,
+            status="AVAILABLE",
+            retention_expires_at=retention_expires,
+        )
+        db.add(audio_rec)
+        db.flush()
+
+        record_audit_log(
+            db,
+            company_id=call.company_id,
+            actor_user_id=current_user.id,
+            actor_role=current_user.role.name,
+            action="DEVICE_CALL_RECORDING_UPLOADED",
+            resource_type="call_recording",
+            resource_id=str(rec.id),
+            ip_address=ip_address,
+            user_agent=user_agent,
+            details={
+                "business_call_id": str(call.id),
+                "audio_recording_id": str(audio_rec.id),
+                "size_bytes": probed.size_bytes,
+                "duration_seconds": probed.duration_seconds,
+                "sha256_checksum": probed.sha256_checksum,
+            },
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        try:
+            storage.delete_object(object_key)
+        except Exception:
+            pass
+        raise
+
+    pipeline_run_id: uuid.UUID | None = None
+    pipeline_status = "PENDING"
+    if settings.ai_pipeline_enabled:
+        try:
+            from app.modules.transcription.pipeline_service import (
+                start_complete_pipeline_for_recording,
+            )
+
+            run_resp = start_complete_pipeline_for_recording(
+                db,
+                admin_user=None,
+                company_id=call.company_id,
+                recording_id=audio_rec.id,
+                requested_language="auto",
+                force_recompute=False,
+                trigger_source="INGESTION_WEBHOOK",
+                settings=settings,
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            pipeline_run_id = run_resp.id
+            pipeline_status = run_resp.overall_status
+        except HTTPException as exc:
+            # Upload & storage are durably committed; administrator or scheduler can retry pipeline if busy/disabled.
+            pipeline_status = f"QUEUED_PENDING_RETRY ({exc.status_code})"
+
+    return DeviceRecordingUploadResponse(
+        call_id=call.id,
+        recording_id=rec.id,
+        audio_recording_id=audio_rec.id,
+        pipeline_run_id=pipeline_run_id,
+        recording_status=call.recording_status,
+        pipeline_status=pipeline_status,
+        deduplicated=False,
+        sha256_checksum=probed.sha256_checksum,
+        duration_seconds=probed.duration_seconds,
+        size_bytes=probed.size_bytes,
+        message="Recording stored and queued for AI analysis.",
+    )

@@ -10,9 +10,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 NetworkType = Literal["OFFICE_STATIC_IP", "OFFICE_CIDR", "CORPORATE_VPN"]
-ProviderMode = Literal["MOCK", "EXOTEL"]
+ProviderMode = Literal["MOCK", "EXOTEL", "AUTHORIZED_DEVICE_SIM"]
 RecordingChannels = Literal["single", "dual"]
-NoticeMode = Literal["IN_APP_ONLY", "EXOTEL_WAIT_URL", "EXOTEL_FLOW_GREETING"]
+NoticeMode = Literal[
+    "IN_APP_ONLY",
+    "EXOTEL_WAIT_URL",
+    "EXOTEL_FLOW_GREETING",
+    "DEVICE_IN_CALL_DISCLOSURE",
+]
 
 
 class OfficeNetworkCreateRequest(BaseModel):
@@ -116,6 +121,7 @@ class TelephonyConfigResponse(BaseModel):
     public_webhook_url_configured: bool = False
     provider_disclosure_configured: bool
     exotel_ready_for_production: bool
+    device_sim_recording_mode: bool = False
     blocking_reasons: list[str]
     provider_notice_limitations: list[str]
     employee_phone_readiness: list[EmployeePhoneReadinessItem] = []
@@ -157,6 +163,8 @@ class CallingEligibilityResponse(BaseModel):
     customer_eligible: bool | None
     provider_name: str
     is_simulation_mode: bool
+    device_sim_recording_mode: bool = False
+    allows_in_app_sim_calling: bool = False
     calling_enabled: bool
     recording_notice_required: bool
     recording_notice_text: str
@@ -171,6 +179,42 @@ class BusinessCallInitiateRequest(BaseModel):
     property_unit_id: uuid.UUID | None = None
     idempotency_key: str | None = Field(default=None, min_length=4, max_length=128)
     recording_notice_acknowledged: bool = False
+    recorder_ready: bool | None = None
+    device_recorder_status: str | None = Field(default=None, max_length=64)
+
+
+DeviceCallLifecycleStatus = Literal[
+    "RINGING",
+    "IN_PROGRESS",
+    "COMPLETED",
+    "BUSY",
+    "NO_ANSWER",
+    "FAILED",
+    "CANCELED",
+]
+
+
+class DeviceCallStateUpdateRequest(BaseModel):
+    status: DeviceCallLifecycleStatus
+    duration_seconds: int | None = Field(default=None, ge=0, le=86400)
+    conversation_duration_seconds: int | None = Field(default=None, ge=0, le=86400)
+    failure_reason: str | None = Field(default=None, max_length=400)
+    client_event_key: str | None = Field(default=None, min_length=4, max_length=128)
+    device_info: str | None = Field(default=None, max_length=120)
+
+
+class DeviceRecordingUploadResponse(BaseModel):
+    call_id: uuid.UUID
+    recording_id: uuid.UUID
+    audio_recording_id: uuid.UUID | None = None
+    pipeline_run_id: uuid.UUID | None = None
+    deduplicated: bool = False
+    recording_status: str
+    pipeline_status: str | None = None
+    sha256_checksum: str
+    duration_seconds: float | None = None
+    size_bytes: int | None = None
+    message: str
 
 
 class CallStatusEventResponse(BaseModel):

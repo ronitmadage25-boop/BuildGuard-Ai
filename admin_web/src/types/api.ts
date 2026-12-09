@@ -571,9 +571,13 @@ export interface AuditLogItem {
 
 // Phase 5: Business Calling, Office Networks & Recordings
 export type NetworkType = 'OFFICE_STATIC_IP' | 'OFFICE_CIDR' | 'CORPORATE_VPN'
-export type ProviderMode = 'MOCK' | 'EXOTEL'
+export type ProviderMode = 'MOCK' | 'EXOTEL' | 'AUTHORIZED_DEVICE_SIM'
 export type RecordingChannels = 'single' | 'dual'
-export type NoticeMode = 'IN_APP_ONLY' | 'EXOTEL_WAIT_URL' | 'EXOTEL_FLOW_GREETING'
+export type NoticeMode =
+  | 'IN_APP_ONLY'
+  | 'EXOTEL_WAIT_URL'
+  | 'EXOTEL_FLOW_GREETING'
+  | 'DEVICE_IN_CALL_DISCLOSURE'
 export type CallStatus =
   | 'INITIATED'
   | 'QUEUED'
@@ -631,6 +635,7 @@ export interface TelephonyConfigItem {
   provider_name: ProviderMode
   is_enabled: boolean
   is_simulation_mode: boolean
+  device_sim_recording_mode?: boolean
   kyc_verified: boolean
   caller_id_number: string | null
   account_sid_ref: string | null
