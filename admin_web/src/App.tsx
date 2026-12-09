@@ -1,7 +1,9 @@
 import { MotionConfig } from 'motion/react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 
+import { BrandMark } from './components/BrandMark'
 import { Skeleton } from './components/ui/Primitives'
+import { BRAND_CONFIG } from './config/branding'
 import { AuthProvider } from './context/AuthContext'
 import { useAuth } from './context/useAuth'
 import { DashboardLayout } from './layouts/DashboardLayout'
@@ -24,9 +26,14 @@ import { SettingsPage } from './pages/SettingsPage'
 function SessionLoadingScreen() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] p-6">
-      <div className="w-full max-w-md space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-8 shadow-xs">
-        <Skeleton className="h-7 w-40" />
-        <Skeleton className="h-4 w-64" />
+      <div className="w-full max-w-md space-y-5 rounded-2xl border border-[#E2E8F0] bg-white p-8 shadow-xs">
+        <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4">
+          <BrandMark variant="horizontal" imgClassName="h-9 w-auto max-w-[200px]" />
+          <span className="text-[11px] font-medium text-[#64748B]">
+            Verifying session...
+          </span>
+        </div>
+        <p className="text-xs text-[#64748B]">{BRAND_CONFIG.tagline}</p>
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-10 w-full" />
       </div>

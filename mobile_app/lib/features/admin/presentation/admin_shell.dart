@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/config/brand_config.dart';
 import '../../../core/models/ai_models.dart';
 import '../../../core/models/auth_models.dart';
 import '../../../core/models/crm_models.dart';
@@ -137,14 +138,17 @@ class _AdminShellState extends State<AdminShell> {
         ),
         title: Row(
           children: [
-            const BrandLogoMark(size: 34),
+            const BrandLogoMark(
+              size: 32,
+              variant: BrandMarkVariant.corporateShield,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'BuildGuard AI',
+                    AppBrandConfig.productName,
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,

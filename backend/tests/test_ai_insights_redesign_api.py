@@ -192,3 +192,53 @@ def test_ai_insights_overview_customer_insights_and_rbac_isolation(
         from app.main import app
 
         app.dependency_overrides.clear()
+
+
+def test_official_report_branding_html_txt_and_pdf() -> None:
+    from app.modules.transcription.report_pdf import (
+        BRAND_NAME,
+        BRAND_TAGLINE,
+        render_report_html,
+        render_report_pdf_bytes,
+        render_report_txt,
+    )
+
+    payload = {
+        "recording_metadata": {
+            "recording_id": "rec-brand-1",
+            "title": "Sample Builder Conversation",
+            "source_type": "BUSINESS_CALL",
+            "duration_seconds": 45,
+            "customer_name": "Amit Deshmukh",
+            "employee_name": "Rohit Patil",
+        },
+        "processing_and_models": {
+            "overall_status": "COMPLETED",
+            "report_version": 1,
+            "detected_language": "en",
+        },
+        "conversation_summary": "Customer inquired about 2 BHK availability and approved pricing.",
+        "discussed_customer_requirements": ["2 BHK, Covered Parking"],
+        "potential_policy_concerns": [],
+        "monetary_statements": [],
+        "verified_property_matches": [],
+        "price_comparisons": [],
+        "administrator_decisions": [],
+        "transcript_quality_warnings": [],
+        "analysis_limitations": [],
+    }
+
+    txt = render_report_txt(payload)
+    assert "BUILDGUARD AI" in txt
+    assert BRAND_TAGLINE in txt
+
+    html_doc = render_report_html(payload)
+    assert BRAND_NAME in html_doc
+    assert BRAND_TAGLINE in html_doc
+    assert "data:image/png;base64," in html_doc
+
+    pdf_bytes = render_report_pdf_bytes(payload)
+    assert pdf_bytes.startswith(b"%PDF-1.4")
+    assert b"/Im1" in pdf_bytes
+    assert BRAND_TAGLINE.encode("ascii") in pdf_bytes
+    assert b"%%EOF" in pdf_bytes

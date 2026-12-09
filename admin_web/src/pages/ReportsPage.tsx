@@ -3,20 +3,26 @@ import {
   BarChart3,
   Download,
   IndianRupee,
+  Printer,
   RefreshCw,
   Users,
 } from 'lucide-react'
 
+import { BrandMark } from '../components/BrandMark'
 import { Button } from '../components/ui/Button'
 import { InventoryDonutChart, LeadPipelineChart } from '../components/ui/Charts'
 import { NumberTicker, StaggerCard, StaggerSection } from '../components/ui/MotionPrimitives'
 import { AlertBanner, EmptyState } from '../components/ui/Feedback'
 import { Badge, Card, Skeleton } from '../components/ui/Primitives'
+import { BRAND_CONFIG } from '../config/branding'
+import { useAuth } from '../context/useAuth'
 import { ApiError, dashboardApi } from '../lib/api'
 import { formatINR, formatINRCompact, toNumber } from '../lib/format'
 import type { AdminDashboardSummary } from '../types/api'
 
 export function ReportsPage() {
+  const { user } = useAuth()
+  const [generatedDate] = useState(() => new Date().toLocaleDateString('en-IN'))
   const [summary, setSummary] = useState<AdminDashboardSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -99,13 +105,26 @@ export function ReportsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      {/* Branded Printable Report Header */}
+      <div className="hidden print:flex items-center justify-between border-b-2 border-[#021F3A] pb-4">
+        <BrandMark variant="horizontal" imgClassName="h-11 w-auto" />
+        <div className="text-right">
+          <p className="text-sm font-bold text-[#0F172A]">
+            {user?.company.name ?? 'Portfolio Company'}
+          </p>
+          <p className="text-xs text-[#64748B]">
+            Executive Sales &amp; Accountability Report · Generated {generatedDate}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
         <div>
           <h2 className="text-lg font-semibold text-[#0F172A]">
-            Executive Reports & Team Accountability
+            Executive Reports &amp; Team Accountability
           </h2>
           <p className="text-xs text-[#64748B]">
-            Server-aggregated inventory value, conversion throughput, and
+            {BRAND_CONFIG.productName} — Server-aggregated inventory value, conversion throughput, and
             salesperson performance metrics.
           </p>
         </div>
@@ -119,6 +138,15 @@ export function ReportsPage() {
             isLoading={loading}
           >
             Refresh
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={<Printer className="h-3.5 w-3.5" />}
+            disabled={!summary}
+            onClick={() => window.print()}
+          >
+            Print Report
           </Button>
           <Button
             size="sm"

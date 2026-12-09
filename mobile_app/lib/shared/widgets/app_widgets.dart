@@ -1,92 +1,77 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/config/brand_config.dart';
 import '../../core/theme/app_colors.dart';
+
+enum BrandMarkVariant {
+  shield,
+  corporateShield,
+  stacked,
+  horizontal,
+  horizontalCompact,
+}
 
 class BrandLogoMark extends StatelessWidget {
   const BrandLogoMark({
     super.key,
     this.size = 44,
     this.backgroundColor = AppColors.primaryBlue,
+    this.dark = false,
+    this.variant = BrandMarkVariant.shield,
   });
 
   final double size;
   final Color backgroundColor;
+  final bool dark;
+  final BrandMarkVariant variant;
+
+  String _assetPath() {
+    switch (variant) {
+      case BrandMarkVariant.shield:
+        return dark
+            ? AppBrandConfig.shieldPrimaryDark
+            : AppBrandConfig.shieldPrimaryLight;
+      case BrandMarkVariant.corporateShield:
+        return dark
+            ? AppBrandConfig.shieldCorporateDark
+            : AppBrandConfig.shieldCorporateLight;
+      case BrandMarkVariant.stacked:
+        return dark
+            ? AppBrandConfig.logoStackedDark
+            : AppBrandConfig.logoStackedLight;
+      case BrandMarkVariant.horizontal:
+        return dark
+            ? AppBrandConfig.logoHorizontalDark
+            : AppBrandConfig.logoHorizontalLight;
+      case BrandMarkVariant.horizontalCompact:
+        return dark
+            ? AppBrandConfig.logoHorizontalCompactDark
+            : AppBrandConfig.logoHorizontalCompactLight;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
+    final isWide =
+        variant == BrandMarkVariant.horizontal ||
+        variant == BrandMarkVariant.horizontalCompact ||
+        variant == BrandMarkVariant.stacked;
+
+    return SizedBox(
       height: size,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            backgroundColor,
-            AppColors.deepNavy,
-          ],
+      width: isWide ? null : size,
+      child: Image.asset(
+        _assetPath(),
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
+        errorBuilder: (_, _, _) => Icon(
+          Icons.shield_outlined,
+          size: size * 0.72,
+          color: dark ? AppColors.white : AppBrandConfig.deepNavy,
         ),
-        borderRadius: BorderRadius.circular(size * 0.27),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-        boxShadow: AppColors.cardShadows,
-      ),
-      child: CustomPaint(
-        painter: _BrandShieldPainter(),
       ),
     );
   }
-}
-
-class _BrandShieldPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-
-    final shieldPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.16)
-      ..style = PaintingStyle.fill;
-    final shieldStroke = Paint()
-      ..color = const Color(0xFF93C5FD)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.055
-      ..strokeJoin = StrokeJoin.round;
-
-    final shieldPath = Path()
-      ..moveTo(w * 0.5, h * 0.16)
-      ..lineTo(w * 0.22, h * 0.28)
-      ..lineTo(w * 0.22, h * 0.48)
-      ..cubicTo(w * 0.22, h * 0.67, w * 0.34, h * 0.81, w * 0.5, h * 0.86)
-      ..cubicTo(w * 0.66, h * 0.81, w * 0.78, h * 0.67, w * 0.78, h * 0.48)
-      ..lineTo(w * 0.78, h * 0.28)
-      ..close();
-
-    canvas.drawPath(shieldPath, shieldPaint);
-    canvas.drawPath(shieldPath, shieldStroke);
-
-    final towerStroke = Paint()
-      ..color = AppColors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.06
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    final towerPath = Path()
-      ..moveTo(w * 0.36, h * 0.68)
-      ..lineTo(w * 0.36, h * 0.42)
-      ..lineTo(w * 0.50, h * 0.35)
-      ..lineTo(w * 0.64, h * 0.42)
-      ..lineTo(w * 0.64, h * 0.68);
-    canvas.drawPath(towerPath, towerStroke);
-    canvas.drawLine(
-      Offset(w * 0.50, h * 0.35),
-      Offset(w * 0.50, h * 0.68),
-      towerStroke,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class AppCard extends StatelessWidget {

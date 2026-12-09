@@ -207,7 +207,11 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
                     ),
                     child: const Row(
                       children: [
-                        BrandLogoMark(size: 42),
+                        BrandLogoMark(
+                          size: 42,
+                          dark: true,
+                          variant: BrandMarkVariant.corporateShield,
+                        ),
                         SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -223,7 +227,7 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
                               ),
                               SizedBox(height: 2),
                               Text(
-                                'Verify your single-use activation link and set your workspace password.',
+                                'AI-Powered Calling & Real Estate Management',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: Color(0xFFCBD5E1),

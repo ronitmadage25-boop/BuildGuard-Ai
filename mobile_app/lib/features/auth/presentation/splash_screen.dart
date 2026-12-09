@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/config/brand_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/app_widgets.dart';
 
@@ -14,15 +15,19 @@ class SplashScreen extends StatelessWidget {
       child: Scaffold(
         body: Container(
           decoration: const BoxDecoration(
-            gradient: AppColors.navyHeaderGradient,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [AppBrandConfig.deepNavy, AppColors.midnightNavy],
+            ),
           ),
           child: SafeArea(
             child: Center(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32),
+                padding: const EdgeInsets.symmetric(horizontal: 28),
                 child: TweenAnimationBuilder<double>(
-                  tween: Tween<double>(begin: 0.92, end: 1.0),
-                  duration: const Duration(milliseconds: 420),
+                  tween: Tween<double>(begin: 0.94, end: 1.0),
+                  duration: const Duration(milliseconds: 380),
                   curve: Curves.easeOutCubic,
                   builder: (_, scale, child) => Transform.scale(
                     scale: scale,
@@ -31,26 +36,10 @@ class SplashScreen extends StatelessWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const BrandLogoMark(size: 76),
-                      const SizedBox(height: 22),
-                      const Text(
-                        'BuildGuard AI',
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.white,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Enterprise Builder CRM & Sales Intelligence',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                          color: Color(0xFF93C5FD),
-                        ),
+                      const BrandLogoMark(
+                        size: 170,
+                        dark: true,
+                        variant: BrandMarkVariant.stacked,
                       ),
                       const SizedBox(height: 36),
                       SizedBox(
@@ -61,7 +50,7 @@ class SplashScreen extends StatelessWidget {
                             minHeight: 4,
                             backgroundColor: Color(0xFF1E293B),
                             valueColor: AlwaysStoppedAnimation<Color>(
-                              AppColors.brightBlue,
+                              AppBrandConfig.tealAccent,
                             ),
                           ),
                         ),

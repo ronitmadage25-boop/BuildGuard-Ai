@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/config/brand_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../auth_controller.dart';
@@ -101,72 +102,49 @@ class _LoginScreenState extends State<LoginScreen> {
         body: SingleChildScrollView(
           child: Column(
             children: [
-              // Architectural hero header matching premium references
-              SizedBox(
-                height: 250,
+              // Architectural hero header featuring official stacked BuildGuard AI logo
+              Container(
                 width: double.infinity,
+                decoration: const BoxDecoration(
+                  gradient: AppColors.navyHeaderGradient,
+                ),
                 child: Stack(
-                  fit: StackFit.expand,
                   children: [
-                    Image.asset(
-                      'assets/images/hero_residence.jpg',
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        decoration: const BoxDecoration(
-                          gradient: AppColors.navyHeaderGradient,
-                        ),
+                    Positioned.fill(
+                      child: Image.asset(
+                        'assets/images/hero_residence.jpg',
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
                       ),
                     ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            AppColors.deepNavy.withValues(alpha: 0.78),
-                            AppColors.midnightNavy.withValues(alpha: 0.94),
-                          ],
+                    Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              AppBrandConfig.deepNavy.withValues(alpha: 0.82),
+                              AppColors.midnightNavy.withValues(alpha: 0.95),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                     SafeArea(
                       bottom: false,
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(22, 18, 22, 36),
+                        padding: const EdgeInsets.fromLTRB(22, 18, 22, 40),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.end,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Row(
-                              children: [
-                                BrandLogoMark(size: 46),
-                                SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'BuildGuard AI',
-                                        style: TextStyle(
-                                          fontSize: 21,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppColors.white,
-                                          letterSpacing: -0.3,
-                                        ),
-                                      ),
-                                      Text(
-                                        'Enterprise Real Estate Workforce Portal',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: Color(0xFF93C5FD),
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                            const Center(
+                              child: BrandLogoMark(
+                                size: 112,
+                                dark: true,
+                                variant: BrandMarkVariant.stacked,
+                              ),
                             ),
                             const SizedBox(height: 14),
                             Container(

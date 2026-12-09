@@ -11,6 +11,7 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import { heroResidenceImg } from '../assets'
 import { BrandMark } from '../components/BrandMark'
+import { BRAND_CONFIG } from '../config/branding'
 import { Button } from '../components/ui/Button'
 import { AlertBanner } from '../components/ui/Feedback'
 import { PageTransition, StaggerCard, StaggerSection } from '../components/ui/MotionPrimitives'
@@ -107,9 +108,9 @@ export function LoginPage() {
           className="absolute inset-0 bg-gradient-to-br from-[#0B1F3A]/95 via-[#0F172A]/88 to-[#1D4ED8]/45"
         />
 
-        <div className="relative z-10 flex items-center justify-between">
-          <BrandMark dark />
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-medium text-blue-100 backdrop-blur-xs">
+        <div className="relative z-10 flex items-center justify-between gap-3">
+          <BrandMark dark variant="stacked" imgClassName="h-24 sm:h-28 w-auto" />
+          <span className="inline-flex items-center gap-1.5 self-start rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-medium text-blue-100 backdrop-blur-xs">
             <Lock className="h-3.5 w-3.5 text-[#60A5FA]" strokeWidth={1.8} />
             Admin Web Portal
           </span>
@@ -163,13 +164,16 @@ export function LoginPage() {
         </StaggerSection>
 
         <p className="relative z-10 text-xs text-slate-400">
-          BuildGuard AI — Built for Indian Real Estate Developers
+          {BRAND_CONFIG.productName} — {BRAND_CONFIG.tagline}
         </p>
       </section>
 
       {/* Right Authentication Form Panel */}
       <section className="lg:col-span-6 flex items-center justify-center bg-[#F8FAFC] p-6 sm:p-12">
         <PageTransition className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-7 sm:p-8 shadow-elevated space-y-6">
+          <div className="flex justify-center pb-1 lg:hidden">
+            <BrandMark variant="stacked" imgClassName="h-24 w-auto" />
+          </div>
           <div className="space-y-1.5">
             <h2 className="text-2xl font-bold tracking-tight text-[#0F172A]">
               Welcome back

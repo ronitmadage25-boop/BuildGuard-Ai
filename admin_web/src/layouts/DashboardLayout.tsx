@@ -151,8 +151,19 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
           sidebarCollapsed ? 'w-20' : 'w-64'
         }`}
       >
-        <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
-          <BrandMark dark compact={sidebarCollapsed} />
+        <div
+          className={`flex h-16 items-center justify-between border-b border-white/10 ${
+            sidebarCollapsed ? 'px-2.5 gap-1' : 'px-4'
+          }`}
+        >
+          <BrandMark
+            dark
+            compact={sidebarCollapsed}
+            variant="horizontal"
+            imgClassName={
+              sidebarCollapsed ? 'h-8 w-8' : 'h-9 w-auto max-w-[186px]'
+            }
+          />
           <button
             type="button"
             onClick={() => setSidebarCollapsed((prev) => !prev)}
@@ -195,7 +206,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
           />
           <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col bg-gradient-to-b from-[#0B1F3A] to-[#0F172A] text-white shadow-2xl">
             <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
-              <BrandMark dark />
+              <BrandMark dark variant="horizontal" imgClassName="h-9 w-auto max-w-[196px]" />
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}

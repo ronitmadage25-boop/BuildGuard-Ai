@@ -10,6 +10,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 
 import { ArchitecturalIllustration } from '../components/ArchitecturalIllustration'
 import { BrandMark } from '../components/BrandMark'
+import { BRAND_CONFIG } from '../config/branding'
 import { Button } from '../components/ui/Button'
 import { AlertBanner } from '../components/ui/Feedback'
 import { Input } from '../components/ui/Input'
@@ -134,7 +135,7 @@ export function ActivateAccountPage() {
       {/* Left Architectural Panel */}
       <section className="hidden lg:flex lg:col-span-6 xl:col-span-7 flex-col justify-between bg-[#0F172A] p-12 text-white">
         <div className="flex items-center justify-between">
-          <BrandMark dark />
+          <BrandMark dark variant="horizontal" imgClassName="h-10 w-auto max-w-[220px]" />
           <div className="inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/70 px-3.5 py-1.5 text-xs font-medium text-slate-300">
             <KeyRound className="h-3.5 w-3.5 text-[#2563EB]" />
             <span>Single-Use Onboarding</span>
@@ -183,15 +184,15 @@ export function ActivateAccountPage() {
         </div>
 
         <p className="text-xs text-slate-400">
-          BuildGuard AI — Built for Indian Real Estate Developers
+          {BRAND_CONFIG.productName} — {BRAND_CONFIG.tagline}
         </p>
       </section>
 
       {/* Right Activation Form Panel */}
       <section className="lg:col-span-6 xl:col-span-5 flex flex-col justify-center px-6 py-12 sm:px-12 bg-white">
         <div className="mx-auto w-full max-w-md space-y-6">
-          <div className="lg:hidden pb-2">
-            <BrandMark />
+          <div className="flex justify-center lg:hidden pb-2">
+            <BrandMark variant="stacked" imgClassName="h-20 w-auto" />
           </div>
 
           <Link
